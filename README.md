@@ -25,7 +25,7 @@ API-key models have no tools, so they suit the studio, writing and own-voice rol
 
 ## Quick start
 
-    uv tool install git+https://github.com/<you>/drysignal   # or: uv pip install -e .
+    uv tool install git+https://github.com/xAlisher/drysignal-engine
     cp -r examples/morning-brief ~/my-show
     cd ~/my-show                       # edit feeds.yaml, SHOW.md and config.yaml
     drysignal run                      # today's episode, end to end; safe to rerun, finished steps are skipped
@@ -110,3 +110,7 @@ logs every call's time and, where the provider reports it, its list-price cost.
 
     uv sync
     .venv/bin/pytest -q
+
+## License
+
+MIT. See `LICENSE`.

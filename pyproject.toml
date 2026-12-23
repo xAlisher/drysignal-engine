@@ -3,8 +3,13 @@ name = "drysignal"
 version = "0.1.0"
 description = "A self-hosted daily news show: your feeds, your AI agents, two hosts who research separately and argue, every sentence fact-checked, voiced locally."
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = ["feedparser>=6", "pyyaml>=6"]
+
+[project.urls]
+Source = "https://github.com/xAlisher/drysignal-engine"
 
 [project.scripts]
 drysignal = "drysignal.cli:main"

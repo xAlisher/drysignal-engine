@@ -9,6 +9,7 @@ Every call starts in an empty temporary directory with tools and permissions loc
 researchers cannot see each other's notes and a prompt injection in a news item has no tools worth hijacking.
 """
 import json, os, subprocess, sys, tempfile, time
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from pathlib import Path
 from . import common
 
@@ -176,13 +177,23 @@ def _openrouter(conf, system, prompt, schema):
                                  data=json.dumps(body).encode(), method="POST",
                                  headers={"Authorization": f"Bearer {_openrouter_key()}", "Content-Type": "application/json",
                                           "X-Title": "drysignal"})
+    limit = conf["minutes"] * 60
+
+    def post():
+        with urllib.request.urlopen(req, timeout=limit) as r:
+            return json.loads(r.read())
+    # urlopen's timeout counts per network read, so a slow server can run far past it: the whole call gets one deadline.
+    pool = ThreadPoolExecutor(1)
     try:
-        with urllib.request.urlopen(req, timeout=conf["minutes"] * 60) as r:
-            d = json.loads(r.read())
+        d = pool.submit(post).result(timeout=limit)
+    except FutureTimeout:
+        return False, None, f"timed out after {conf['minutes']} min", {}
     except urllib.error.HTTPError as e:
         return False, None, f"HTTP {e.code}: {e.read()[:300].decode('utf-8', 'replace')}", {}
     except (urllib.error.URLError, TimeoutError) as e:
         return False, None, f"{type(e).__name__}: {e}", {}
+    finally:
+        pool.shutdown(wait=False)
     usage = d.get("usage") or {}
     meta = {"usd_list_price": usage.get("cost"), "tokens": usage.get("total_tokens"), "turns": 1, "served_by": d.get("provider")}
     try:

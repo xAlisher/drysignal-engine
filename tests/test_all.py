@@ -401,3 +401,17 @@ def test_example_show_runs_end_to_end(tmp_path):
     out = subprocess.run([sys.executable, str(root / "tests/example_run.py"), str(root), str(show)], env=env,
                          capture_output=True, text=True, timeout=120)
     assert out.stdout.strip().endswith("ok"), out.stderr[-2000:]
+
+
+def test_openrouter_call_has_one_overall_deadline(monkeypatch):
+    """A server that keeps the connection open past the role's limit is cut off at the limit, not left to run."""
+    import urllib.request
+    from drysignal import agents
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
+    def slow(req, timeout):
+        time.sleep(3)
+        raise AssertionError("should have been abandoned")
+    monkeypatch.setattr(urllib.request, "urlopen", slow)
+    t0 = time.time()
+    ok, out, err, meta = agents._openrouter({"model": "m", "minutes": 0.01}, "sys", "hi", {"type": "object"})
+    assert not ok and "timed out" in err and time.time() - t0 < 2
