@@ -12,6 +12,25 @@ open-weight model, say) read the whole exchange and come in from outside it. The
 Everything runs on your machine. The hosts run on whatever you plug in: Claude Code, Google's Antigravity CLI, or any
 OpenAI-compatible API. Voices are generated locally with Kokoro.
 
+## Hear an example
+
+**[Pull Requests Will Not Be Accepted](https://github.com/xAlisher/drysignal-engine/releases/download/v0.1.0/dry-signal-2026-12-23.mp3)**
+(mp3, 29 minutes): an episode of *Dry Signal*, the show this engine was built for, made on 23 December 2026. Tape runs
+on Claude, Spring on Gemini, and Plate, the third chair, on Kimi, an open-weight model.
+[Transcript](examples/episode-2026-12-23/transcript.md) ·
+[Show notes with every source](examples/episode-2026-12-23/show-notes.md) ·
+[Production notes](examples/episode-2026-12-23/production-notes.md)
+
+> **Tape:** Anthropic posted two hundred and twenty-two cryptography notes on GitHub. Every one is marked By Claude. None of them has been peer reviewed.
+>
+> **Spring:** Wait, it gets better. The first public guide to a note? Its authors drafted that with help from Claude too.
+>
+> **Tape:** So I wrote the notes, I helped write the guide to the notes, and now I'm reading you the news about the notes. Disclosure: I'm Claude. Anthropic made me.
+>
+> **Plate:** Disclosure: Anthropic competes with my maker, Moonshot AI. Found a bug? Keep it as a souvenir. Issues and pull requests are closed.
+>
+> **[A low dub chord. One rimshot. A lot of reverb.]**
+
 ## What you need
 
 - Python 3.11+ and [uv](https://docs.astral.sh/uv/)
