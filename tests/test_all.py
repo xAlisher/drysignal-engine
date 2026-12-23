@@ -298,7 +298,7 @@ def test_liveliness_stats_and_dynamic_voice_pacing(tmp_path):
 
 def test_page_reader_refuses_local_and_odd_urls():
     from drysignal import page_reader
-    for u in ["http://localhost:8321/", "http://127.0.0.1/", "http://192.168.1.100:8321/", "http://100.100.1.1:8321/",
+    for u in ["http://localhost:8321/", "http://127.0.0.1/", "http://10.0.0.5:8321/", "http://100.100.1.1:8321/",
               "http://[::1]/", "file:///etc/passwd", "ftp://example.com/", "https://u:p@example.com/"]:
         assert "error" in page_reader.read_page(u), u
     assert page_reader.resolve("https://lwn.net/Articles/1/") == "https://lwn.net/Articles/1/"  # not a redirect link: untouched
