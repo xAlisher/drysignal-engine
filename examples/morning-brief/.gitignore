@@ -1,0 +1,6 @@
+# What the engine makes; the show's own files (config, feeds, SHOW.md, threads, gags) are worth keeping in git.
+work/
+archive/
+site/
+fetcher/out/
+inbox/

@@ -1,0 +1,20 @@
+[project]
+name = "drysignal"
+version = "0.1.0"
+description = "A self-hosted daily news show: your feeds, your AI agents, two hosts who research separately and argue, every sentence fact-checked, voiced locally."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["feedparser>=6", "pyyaml>=6"]
+
+[project.scripts]
+drysignal = "drysignal.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

@@ -1,0 +1,111 @@
+# A show folder's configuration. Copy this whole folder, then edit it: feeds.yaml for what you follow, SHOW.md for
+# what the show is like, this file for who is on air and which models they run on. Paths are relative to this folder.
+paths: {fetcher: fetcher/out, archive: archive, inbox: inbox, work: work, site: site}
+
+fetch:
+  lookback_hours: 36        # items older than this are ignored; "seen" ids stop repeats
+  max_per_feed: 25
+
+agents:
+  retries: 2
+  providers:
+    claude:
+      bin: claude                   # Claude Code CLI, signed in (`claude` once, interactively)
+    agy:
+      bin: agy                      # Google Antigravity CLI, signed in (`agy login`)
+    openrouter:                     # any OpenAI-compatible endpoint; no tools, so not for web roles
+      url: https://openrouter.ai/api/v1
+      api_key_env: OPENROUTER_API_KEY
+  # Provider, model and time limit (minutes) for each role. The show is best when the two hosts run on models from
+  # different makers, so it is not one model talking to itself. This example uses Claude for everything, so it works
+  # with one subscription. To put Margin on Gemini, set margin, margin_studio (and margin_voice) to
+  #   {provider: agy, model: gemini-4-neon-high, minutes: 40}
+  # and add margin to show.own_voice.
+  roles:
+    editor:         {provider: claude, model: sonnet, minutes: 15}
+    ledger:         {provider: claude, model: sonnet, minutes: 40}   # researcher, lead lane
+    margin:         {provider: claude, model: sonnet, minutes: 40}   # researcher, challenger lane
+    reconciler:     {provider: claude, model: sonnet, minutes: 30}
+    ledger_studio:  {provider: claude, model: sonnet, minutes: 20}
+    margin_studio:  {provider: claude, model: sonnet, minutes: 20}
+    writer:         {provider: claude, model: sonnet, minutes: 30}
+    factcheck:      {provider: claude, model: sonnet, minutes: 30}
+    memory:         {provider: claude, model: sonnet, minutes: 15}
+    seeder:         {provider: claude, model: sonnet, minutes: 30}
+    # A guest chair (see cast below) needs a studio role, and a voice role if it is in show.own_voice:
+    # guest_studio: {provider: openrouter, model: moonshotai/kimi-k3.1-pro, minutes: 15}
+
+cast:
+  # Two hosts with a research `lane` (the lead first) research separately, then argue across three studio rounds.
+  # Hosts without a lane are guest chairs: no web, they read the whole exchange and come in from outside it.
+  hosts:
+    - id: ledger
+      name: Ledger
+      model: Anthropic's Claude          # said on air in disclosures
+      short: Claude
+      maker: Anthropic                   # a story about this company gets a spoken disclosure
+      lane: "the record: the origin, the dates and numbers, what the show said before."
+      archive: true                      # this researcher also sees the threads and earlier episodes
+    - id: margin
+      name: Margin
+      model: Anthropic's Claude
+      short: Claude
+      maker: Anthropic
+      lane: "the periphery: critics, forums, other countries' press, who gains."
+    # - id: guest
+    #   name: Guest
+    #   model: Kimi, an open-weight model from Moonshot AI
+    #   short: Kimi
+    #   maker: Moonshot AI
+    #   angle: who can run, fork or switch this off, and who ends up holding the keys.
+    #   leads: open source, self-hosting and who controls infrastructure
+    #   manner: Calm and wry, not a referee.
+  narrator: {id: cue, name: Cue}          # reads the stage directions, nothing else
+
+show:
+  name: Morning Brief
+  listener: one listener
+  station_id: Two soft chimes. A kettle clicks off.
+  apology: Silence. Someone clears their throat.
+  verdict: Verdict           # deep and medium segments end on a line that starts with this word; empty to turn off
+  words_min: 2200
+  words_max: 2900            # about 20 minutes (145 spoken words a minute)
+  words_floor: 1500          # thin news day
+  max_turn_words: 140
+  factcheck_max_bad: 0.10    # more than this goes back to the writer once
+  studio: true               # the hosts argue before the producer assembles the script
+  own_voice: []              # hosts whose own model rewrites their lines after assembly (only useful on a different model)
+  memory_git: false          # commit and push threads.yaml and gags.yaml after each episode (branch main only)
+  notify: true               # desktop notification when a run fails (notify-send, where there is one)
+
+voice:
+  engine: kokoro
+  # Kokoro v1.0 ONNX, in its own Python environment (pip install kokoro-onnx soundfile numpy):
+  python: ~/kokoro/.venv/bin/python
+  model: ~/kokoro/kokoro-v1.0.onnx
+  voices: ~/kokoro/voices-v1.0.bin
+  threads: 4
+  cast:
+    ledger: {voice: am_michael, lang: en-us, speed: 0.98}
+    margin: {voice: af_heart,   lang: en-us, speed: 1.04}
+    cue:    {voice: bm_george,  lang: en-gb, speed: 0.90}
+  gap_ms: 280
+  gap_fast_ms: 140
+  gap_same_ms: 200
+  gap_before_narrator_ms: 320
+  gap_after_narrator_ms: 700
+  gap_section_ms: 1050
+  gap_jitter_ms: 35
+  trim_silence: true
+  trim_db: -42
+  trim_margin_ms: 18
+  chunk_gap_ms: 95
+  bitrate: 80k
+  lufs: -16
+  say: {}                    # written form -> how the voice should say it, e.g. {GrapheneOS: Graphene O S}
+
+site:
+  title: Morning Brief
+  description: A daily news show for one listener, researched and argued by AI hosts.
+  port: 8321
+  base_url: http://localhost:8321   # the server swaps in whatever address you open it on

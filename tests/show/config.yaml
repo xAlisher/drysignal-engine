@@ -1,0 +1,115 @@
+# Test show for the engine's own tests: three hosts (two lanes and a guest chair) on three providers.
+paths: {fetcher: fetcher/out, archive: archive, inbox: inbox, work: work, site: site}
+
+fetch:
+  lookback_hours: 36        # items older than this are ignored; "seen" ids stop repeats
+  max_per_feed: 25
+
+agents:
+  retries: 2
+  providers:
+    claude:
+      bin: claude
+    openrouter:
+      api_key_env: OPENROUTER_API_KEY
+    agy:
+      bin: agy                      # Antigravity CLI (install and sign in once with `agy login`)
+  # Provider, model, and time limit (minutes) for each role.
+  # Tape runs on Claude Opus; Spring runs on Gemini Neon via Antigravity CLI. Claude assembles the script, Gemini
+  # then says Spring's lines in its own words (spring_voice), and Claude fact-checks the result.
+  roles:
+    editor:         {provider: claude, model: opus,               minutes: 15}
+    tape:           {provider: claude, model: opus,               minutes: 40}
+    spring:         {provider: agy,    model: gemini-4-neon-high, minutes: 40}
+    reconciler:     {provider: claude, model: opus,               minutes: 30}
+    tape_studio:    {provider: claude, model: opus,               minutes: 20}
+    spring_studio:  {provider: agy,    model: gemini-4-neon-high, minutes: 20}
+    spring_voice:   {provider: agy,    model: gemini-4-neon-high, minutes: 20}
+    plate_studio:   {provider: openrouter, model: moonshotai/kimi-k3.1-pro, minutes: 15}
+    plate_voice:    {provider: openrouter, model: moonshotai/kimi-k3.1-pro, minutes: 15}
+    writer:         {provider: claude, model: opus,               minutes: 30}
+    factcheck:      {provider: claude, model: opus,               minutes: 30}
+    memory:         {provider: claude, model: opus,               minutes: 15}
+    seeder:         {provider: claude, model: opus,               minutes: 30}
+
+cast:
+  # Two hosts with a research lane (the lead first) research separately and argue three studio rounds.
+  # Hosts without a lane are guest chairs: no web, they read the whole exchange and come in from outside it.
+  hosts:
+    - id: tape
+      name: Tape
+      model: Anthropic's Claude
+      short: Claude
+      maker: Anthropic
+      lane: the record.
+      archive: true          # this researcher also sees the threads and earlier episodes
+    - id: spring
+      name: Spring
+      model: Google's Gemini Neon
+      short: Gemini Neon
+      maker: Google or DeepMind
+      lane: "the periphery: critics, forums, the non-English press."
+    - id: plate
+      name: Plate
+      model: Kimi, an open-weight model from Moonshot AI, served through OpenRouter
+      short: Kimi
+      maker: Moonshot AI
+      color: "#b9a7d6"
+      angle: >-
+        who can run, fork, audit or switch this off; who ends up holding the keys; what changes for someone who
+        self-hosts; where Tape and Spring are both arguing inside a frame a big vendor set. Change the question rather than
+        pick a winner. Be fair: say so when "open" is only a label, and when the closed option is simply better.
+      leads: free software, decentralization, open models, self-hosting or who controls infrastructure
+      disclosure: >-
+        Disclose when Moonshot AI or a direct competitor is in a story, and when a story turns on China, Chinese law or
+        censorship (your model comes from a Chinese company).
+      manner: Calm and wry, not a referee.
+  narrator: {id: deadpan, name: Deadpan}
+
+show:
+  name: Dry Signal
+  station_id: A low dub chord. One rimshot. A lot of reverb.
+  apology: Silence. A tape machine, embarrassed.
+  memory_git: true           # commit and push threads.yaml and gags.yaml after each episode (branch main only)
+  words_min: 3000
+  words_max: 5800           # about 40 minutes with pauses (0.3 pilot measured 150 words a minute)
+  words_floor: 2250         # thin news day: about 15 minutes
+  max_turn_words: 160       # flag essay-length host monologues in lint
+  factcheck_max_bad: 0.10   # more than this goes back to the writer once
+  own_voice: [spring, plate] # these hosts' models rewrite their lines after assembly (rule-checked, line by line)
+  studio: true              # Tape (Claude) and Spring (Neon) debate across 3 rounds, then Plate (Kimi) as round 4
+
+voice:
+  engine: kokoro
+  python: ~/kokoro/.venv/bin/python
+  model: ~/kokoro/kokoro-v1.0.onnx
+  voices: ~/kokoro/voices-v1.0.bin
+  threads: 4                # CPU cap
+  cast:
+    tape:    {voice: am_michael, lang: en-us, speed: 0.98}
+    spring:  {voice: af_heart,   lang: en-us, speed: 1.04}
+    deadpan: {voice: bm_george,  lang: en-gb, speed: 0.90}
+    plate:   {voice: bf_emma,    lang: en-gb, speed: 0.97}
+  gap_ms: 280               # brisk normal handoff between hosts
+  gap_fast_ms: 140          # tight cut-in on short reactions, questions, or pace=quick
+  gap_same_ms: 200          # same host continuing a beat
+  gap_before_narrator_ms: 320
+  gap_after_narrator_ms: 700
+  gap_section_ms: 1050      # chapter breath between sections
+  gap_jitter_ms: 35         # subtle deterministic variation so pauses aren't metronomic
+  trim_silence: true        # trim Kokoro's leading/trailing chunk padding before adding gaps
+  trim_db: -42
+  trim_margin_ms: 18
+  chunk_gap_ms: 95          # breath between Kokoro chunks inside a single line
+  bitrate: 80k
+  lufs: -16
+  # Written form -> how the voice should say it (whole words, case-sensitive).
+  say:
+    F-Droid: F droid
+    Heise: High-zuh
+
+site:
+  title: Dry Signal
+  description: A daily show for one listener. The facts are the dry signal; the jokes are the reverb.
+  port: 8321
+  base_url: http://localhost:8321

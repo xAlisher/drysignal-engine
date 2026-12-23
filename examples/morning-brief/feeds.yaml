@@ -1,0 +1,9 @@
+# What the show follows. name: [category, url]. Any RSS or Atom feed works.
+feeds:
+  Ars Technica: [tech, "https://feeds.arstechnica.com/arstechnica/index"]
+  Hacker News (100+ points): [tech, "https://hnrss.org/frontpage?points=100"]
+  Simon Willison: [ai, "https://simonwillison.net/atom/everything/"]
+  Krebs on Security: [security, "https://krebsonsecurity.com/feed/"]
+  EFF: [policy, "https://www.eff.org/rss/updates.xml"]
+  NASA: [science, "https://www.nasa.gov/feed/"]
+  Quanta Magazine: [science, "https://www.quantamagazine.org/feed/"]

@@ -1,0 +1,112 @@
+# drysignal
+
+A self-hosted daily news show. You pick the feeds, plug in the AI agents you already have, and every morning you get
+an audio episode with a transcript and sources on a small site of your own and a podcast feed.
+
+It is not a summary read aloud. Two AI hosts research the day's stories separately, each in its own lane, and their
+notes are merged into a ledger of sourced claims. They argue over that ledger across three rounds before a producer
+assembles the script. A separate agent then fact-checks every sentence against its source. Optional guest chairs (an
+open-weight model, say) read the whole exchange and come in from outside it. The show keeps memory: running stories
+("threads") carry over from day to day, and jokes are not repeated within a week.
+
+Everything runs on your machine. The hosts run on whatever you plug in: Claude Code, Google's Antigravity CLI, or any
+OpenAI-compatible API. Voices are generated locally with Kokoro.
+
+## What you need
+
+- Python 3.11+ and [uv](https://docs.astral.sh/uv/)
+- `ffmpeg`
+- [Kokoro](https://github.com/thewh1teagle/kokoro-onnx) v1.0 ONNX in its own Python environment, for the voices
+- At least one agent: [Claude Code](https://claude.com/claude-code) (`claude`), Antigravity (`agy`), or an
+  OpenRouter / OpenAI-compatible API key
+
+The web roles (researchers, reconciler, fact-checker) need an agent with web access: Claude Code or Antigravity.
+API-key models have no tools, so they suit the studio, writing and own-voice roles.
+
+## Quick start
+
+    uv tool install git+https://github.com/<you>/drysignal   # or: uv pip install -e .
+    cp -r examples/morning-brief ~/my-show
+    cd ~/my-show                       # edit feeds.yaml, SHOW.md and config.yaml
+    drysignal run                      # today's episode, end to end; safe to rerun, finished steps are skipped
+    drysignal serve                    # the site and podcast feed on http://localhost:8321
+
+## A show folder
+
+Everything a show owns lives in one folder; the engine stores nothing in itself. Commands use `--show DIR`, else
+`$DRYSIGNAL_SHOW`, else the current directory.
+
+| File | What it is |
+|---|---|
+| `config.yaml` | Who is on air (`cast`), which provider and model each role runs on (`agents`), length and rules (`show`), voices, site |
+| `feeds.yaml` | The RSS and Atom feeds you follow |
+| `SHOW.md` | The rulebook: ground rules, what the editor picks, the research lanes, the hosts' personalities, the humour. Agents receive the sections that concern them, so editing it changes the show |
+| `threads.yaml`, `gags.yaml` | The show's memory, written after each episode |
+| `inbox/` | Drop a `.md` file here to put something in tomorrow's show |
+| `work/<date>/` | Every step's output. Delete a file to redo that step and the ones after it |
+| `archive/`, `site/` | Published episodes, and the static site built from them |
+
+## The cast
+
+    cast:
+      hosts:
+        - {id: ledger, name: Ledger, model: Anthropic's Claude, maker: Anthropic, lane: "the record: ..."}
+        - {id: margin, name: Margin, model: Google's Gemini, maker: Google, lane: "the periphery: ..."}
+        - {id: guest, name: Guest, model: an open-weight model, angle: "...", leads: "open source"}
+      narrator: {id: cue, name: Cue}
+
+Exactly two hosts have a research `lane`: the first leads, the second challenges. Each host needs roles in
+`agents.roles`: `<id>` (research, lane hosts only), `<id>_studio`, and `<id>_voice` if it is in `show.own_voice`.
+Hosts without a lane are guest chairs. The `maker` is used for conflict-of-interest disclosures on air.
+
+`show.own_voice` lists hosts whose own model rewrites their lines after the producer assembles the script, so each host
+sounds like its model and not like the producer. A program checks every rewrite (same claims, similar length, no
+markup) and keeps the producer's line wherever a rewrite breaks a rule.
+
+## Safety
+
+- Every agent runs in an empty temporary directory, with no file or shell tools. Only the web roles get web search
+  and page fetching, and the two researchers cannot see each other's notes.
+- Feed items and web pages are passed to agents as data, never as instructions.
+- The page reader the engine gives Antigravity fetches public addresses only: it refuses localhost, private and
+  tailnet ranges, and checks every redirect.
+- API keys are read where they already live (an environment variable, or a TOML file you name) and are never copied
+  or logged.
+
+## Running it every morning
+
+A systemd user timer, for example (adjust the paths):
+
+    # ~/.config/systemd/user/drysignal.service
+    [Service]
+    Type=oneshot
+    WorkingDirectory=%h/my-show
+    Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+    ExecStart=%h/.local/bin/drysignal run
+
+    # ~/.config/systemd/user/drysignal.timer
+    [Timer]
+    OnCalendar=*-*-* 05:00:00
+    Persistent=true
+    [Install]
+    WantedBy=timers.target
+
+Then `systemctl --user enable --now drysignal.timer`. Make sure your agent CLIs are signed in for the user the timer
+runs as.
+
+## Publishing
+
+The site and feed are served on whatever address you open them at, by default on your own network. Episodes are built
+from full articles your agents read on your behalf, so keep the feed private unless you have thought about sharing it.
+
+## Costs
+
+The engine itself costs nothing. Agent CLIs on a subscription cost nothing extra; check your provider's terms for
+running them unattended. On pay-per-call APIs, a full episode with frontier models in every role can cost several
+dollars, and much less with smaller or open-weight models in the studio and writing roles. `work/<date>/agents.jsonl`
+logs every call's time and, where the provider reports it, its list-price cost.
+
+## Development
+
+    uv sync
+    .venv/bin/pytest -q
