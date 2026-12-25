@@ -1,5 +1,5 @@
 """Static site. Everything in site/ is rebuilt from archive/ and threads.yaml."""
-import http.server, io, os, re, shutil
+import http.server, io, json, os, re, shutil
 from datetime import date as Date, datetime, time as Time, timezone
 from email.utils import format_datetime
 from html import escape as h
@@ -34,12 +34,73 @@ audio{width:100%;margin:1rem 0}.archive{list-style:none;padding:0}.archive li{di
 .k{color:var(--dim)}.k.vendor,.k.rumor,.k.guess{color:var(--signal)}details{margin-top:3rem;border-top:1px solid var(--line);padding-top:1rem}summary{cursor:pointer;color:var(--dim)}details{font-size:.9rem}
 .notice{background:var(--panel);padding:.8rem 1rem}
 .tag{font-family:var(--mono);font-size:.72rem;vertical-align:middle;padding:.12rem .42rem;border:1px solid var(--signal);color:var(--signal);border-radius:3px;margin-left:.5rem}
+.chap{list-style:none;padding:0}.chap li{display:grid;grid-template-columns:3.6rem 1fr;gap:0 .9rem;margin:.2rem 0;align-items:baseline}
+.chap .t{padding:.15rem 0}h3 .t{margin-right:.6rem;font-weight:400}.chap li.now>span{color:var(--signal)}
+.status{font-family:var(--mono);font-size:.72rem;color:var(--dim);margin:-.5rem 0 1rem;min-height:1.2em}.status button{font:inherit;color:var(--link);background:none;border:0;padding:0;cursor:pointer;text-decoration:underline}
+.prog{font-family:var(--mono);font-size:.72rem;color:var(--signal);margin-left:.5rem}
 @media(max-width:34rem){html{font-size:17px}.archive li{grid-template-columns:1fr}.archive p{grid-column:1}.line{grid-template-columns:1fr}.t{padding:.2rem 0}}
 """
-JS = """const a=document.querySelector('audio'),L=[...document.querySelectorAll('.line[data-t]')];
-if(a){L.forEach(l=>l.querySelector('.t').onclick=()=>{a.currentTime=+l.dataset.t;a.play()});let c;
-a.ontimeupdate=()=>{let n=null;for(const l of L){if(+l.dataset.t<=a.currentTime+.05)n=l;else break}
-if(n!==c){c&&c.classList.remove('now');n&&n.classList.add('now');c=n}}}"""
+JS = r"""(()=>{
+const root=new URL('.',document.currentScript.src),a=document.querySelector('audio'),st=document.querySelector('.status');
+const key=ep=>'ds:pos:'+ep,clk=s=>{s=Math.floor(s);const h=Math.floor(s/3600),m=Math.floor(s/60)%60,x=String(s%60).padStart(2,'0');return h?h+':'+String(m).padStart(2,'0')+':'+x:m+':'+x};
+const part=()=>{const x=document.createElement('span');st&&st.append(x);return x},rs=part(),os=part();
+const say=(...n)=>rs.replaceChildren(...n.map(x=>typeof x=='string'?document.createTextNode(x):x));
+// Earlier episodes: how far you got.
+document.querySelectorAll('.prog[data-ep]').forEach(p=>{const v=localStorage.getItem(key(p.dataset.ep));if(v=='done')p.textContent='played';else if(+v>0)p.textContent='at '+clk(+v)});
+if(a){
+  // Seek: transcript lines, chapter list, section headings.
+  document.querySelectorAll('[data-t]').forEach(l=>{const b=l.querySelector('.t');if(b)b.onclick=()=>{a.currentTime=+l.dataset.t;a.play()}});
+  const L=[...document.querySelectorAll('.line[data-t]')],C=[...document.querySelectorAll('.chap li[data-t]')];
+  const mark=(xs,t,cur)=>{let n=null;for(const l of xs){if(+l.dataset.t<=t+.05)n=l;else break}if(n!==cur){cur&&cur.classList.remove('now');n&&n.classList.add('now')}return n};
+  let cl,cc,last=0;const ep=a.dataset.ep,save=()=>{if(ep&&a.currentTime>5&&!a.ended)localStorage.setItem(key(ep),a.currentTime.toFixed(1))};
+  a.addEventListener('timeupdate',()=>{cl=mark(L,a.currentTime,cl);cc=mark(C,a.currentTime,cc);if(Math.abs(a.currentTime-last)>5){last=a.currentTime;save()}});
+  a.addEventListener('pause',save);addEventListener('pagehide',save);
+  a.addEventListener('ended',()=>{if(ep)localStorage.setItem(key(ep),'done')});
+  // Resume where you left off.
+  const v=ep&&localStorage.getItem(key(ep)),go=()=>{if(+v>0&&+v<a.duration-20){a.currentTime=+v;const b=document.createElement('button');b.textContent='start over';
+    b.onclick=()=>{a.currentTime=0;localStorage.removeItem(key(ep));say()};say('Resumed at '+clk(+v)+' · ',b,' · ')}};
+  const url=new URL(a.getAttribute('src'),location).href,resume=()=>{if(+v>0){a.readyState>=1?go():a.addEventListener('loadedmetadata',go,{once:true})}};
+  // A saved episode plays from the device: a blob URL seeks natively, online or off.
+  (async()=>{let saved=false;
+    if(window.caches){try{const m=await (await caches.open('ds-audio')).match(url);
+      if(m){const t=a.currentTime,p=!a.paused;a.src=URL.createObjectURL(await m.blob());if(t)a.currentTime=t;if(p)a.play();saved=true}}catch(e){}}
+    resume();
+    // Keep this episode on the device so it plays offline.
+    if('serviceWorker' in navigator&&window.caches)
+      navigator.serviceWorker.register(new URL('sw.js',root)).then(()=>saveOffline(url,saved)).catch(()=>{});
+  })();
+}
+async function saveOffline(url,saved){
+  // This page and what it needs, so it opens without a network too.
+  caches.open('ds-pages').then(p=>p.addAll([location.href.split('#')[0],new URL('index.html',root).href,new URL('style.css',root).href,new URL('player.js',root).href])).catch(()=>{});
+  const c=await caches.open('ds-audio');
+  const note=t=>{os.textContent=t};
+  if(!saved&&!await c.match(url)){
+    note('Saving for offline…');
+    try{const r=await fetch(url,{cache:'no-store'});if(!r.ok)throw 0;
+      const n=+r.headers.get('content-length'),rd=r.body.getReader(),parts=[];let got=0;
+      for(;;){const{done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;if(n)note('Saving for offline… '+Math.floor(got*100/n)+'%')}
+      await c.put(url,new Response(new Blob(parts,{type:'audio/mpeg'}),{headers:{'Content-Type':'audio/mpeg'}}));
+    }catch(e){note('Could not save for offline');return}
+  }
+  navigator.storage&&navigator.storage.persist&&navigator.storage.persist();
+  const older=(await c.keys()).map(r=>r.url).filter(k=>k!==url).sort().reverse();for(const k of older.slice(KEEP-1))await c.delete(k);
+  note('Saved for offline ✓');
+}
+})();"""
+# The service worker: pages network-first with a cached fallback. Audio is not its job: the page plays a saved episode from a blob URL.
+SW = r"""const PAGES='ds-pages';
+self.addEventListener('install',()=>self.skipWaiting());
+self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
+self.addEventListener('fetch',e=>{const r=e.request,u=new URL(r.url);
+  if(r.method!=='GET'||u.origin!==location.origin)return;
+  if(u.pathname.endsWith('.mp3'))return;
+  e.respondWith(page(r))});
+async function page(r){
+  try{const res=await fetch(r);if(res.ok){const c=res.clone();caches.open(PAGES).then(x=>x.put(r,c))}return res}
+  catch(e){return (await caches.match(r,{ignoreSearch:true}))||(r.mode==='navigate'&&await caches.match(new URL('index.html',registration.scope).href))||Response.error()}}
+"""
+OFFLINE_KEEP = int(S.get("offline_keep", 3))
 
 
 def clock(s):
@@ -67,7 +128,44 @@ def page(title, body, up=""):
 def player(e, base):
     if not e["mp3"]:
         return '<p class="notice">The voices failed today, so this one is text only. The transcript and notes are complete.</p>'
-    return f'<audio controls preload="metadata" src="{base}episode.mp3"></audio>'
+    return f'<audio controls preload="metadata" src="{base}episode.mp3" data-ep="{h(e["date"])}"></audio><p class="status" aria-live="polite"></p>'
+
+
+SKIP_KINDS = {"cold-open", "rundown", "outro"}
+
+
+def story_times(e):
+    """When each rundown story starts: its first section after the rundown, at the first line citing it (quick hits share a section)."""
+    owner = {c["id"]: c["story_id"] for c in e["ledger"]["claims"]}
+    out = {}
+    for s in e["sections"]:
+        if s["kind"] in SKIP_KINDS:
+            continue
+        timed = [l for l in s["lines"] if l.get("t") is not None]
+        for sid in s["story_ids"]:
+            if sid in out or not timed:
+                continue
+            hit = next((l for l in timed if any(owner.get(c) == sid for c in l["claims"])), None) if len(s["story_ids"]) > 1 else None
+            out[sid] = (hit or timed[0])["t"]
+    return out
+
+
+def chapters(e):
+    """Sections in air order, with the time their first line starts."""
+    return [(s["title"], t) for s in e["sections"] if (t := next((l["t"] for l in s["lines"] if l.get("t") is not None), None)) is not None]
+
+
+def stamp(t):
+    return f'<button class="t" aria-label="Play from {clock(t)}">{clock(t)}</button>'
+
+
+def rundown(e):
+    times = story_times(e) if e["mp3"] else {}
+    if not times:
+        return "<ol>" + "".join(f'<li>{h(s["title"])}</li>' for s in e["rundown"]) + "</ol>"
+    return '<ol class="chap">' + "".join(
+        f'<li data-t="{times[s["id"]]}">{stamp(times[s["id"]])}<span>{h(s["title"])}</span></li>' if s["id"] in times
+        else f'<li><span></span><span>{h(s["title"])}</span></li>' for s in e["rundown"]) + "</ol>"
 
 
 def meta(e):
@@ -88,7 +186,7 @@ def episode_page(e, threads):
     if e["fetcher_only"]:
         out.append('<p class="notice">Research tools failed today. Every story here is fetcher-only: it rests on the feeds alone.</p>')
     out += [f'<p>{h(s)}</p>' for s in e["summary"]]
-    out.append("<h2>Rundown</h2><ol>" + "".join(f'<li>{h(s["title"])}</li>' for s in e["rundown"]) + "</ol>")
+    out.append("<h2>Rundown</h2>" + rundown(e))
     touched = [t for t in threads if e["date"] in map(str, t.get("episodes", []))]
     if touched:
         out.append("<h2>Threads</h2><ul>" + "".join(f'<li><a href="../../threads/{h(t["id"])}.html">{h(t["title"])}</a></li>' for t in touched) + "</ul>")
@@ -102,12 +200,13 @@ def episode_page(e, threads):
                 for c in facts) + "</ul>")
     out.append("<h2>Transcript</h2>")
     for s in e["sections"]:
-        out.append(f'<h3>{h(s["title"])}</h3>')
+        t0 = next((l["t"] for l in s["lines"] if l.get("t") is not None), None) if e["mp3"] else None
+        out.append(f'<h3 data-t="{t0}">{stamp(t0)}{h(s["title"])}</h3>' if t0 is not None else f'<h3>{h(s["title"])}</h3>')
         for l in s["lines"]:
             t = l.get("t")
-            stamp = f'<button class="t" aria-label="Play from {clock(t)}">{clock(t)}</button>' if t is not None else "<span></span>"
+            btn = stamp(t) if t is not None else "<span></span>"
             text = f'<span class="dir">[{h(l["text"])}]</span>' if l["speaker"] == cast.NARRATOR else f'<span class="who">{h(cast.name(l["speaker"]))}</span>{h(l["text"])}'
-            out.append(f'<div class="line {l["speaker"]}{" verdict" if VERDICT and l["text"].startswith(VERDICT) else ""}"{f" data-t={t}" if t is not None else ""}>{stamp}<div>{text}</div></div>')
+            out.append(f'<div class="line {l["speaker"]}{" verdict" if VERDICT and l["text"].startswith(VERDICT) else ""}"{f" data-t={t}" if t is not None else ""}>{btn}<div>{text}</div></div>')
     out.append("<details><summary>Production notes</summary>" + "".join(
         f'<h3>{h(r["title"])}</h3><ul>' + "".join(f"<li>{h(i)}</li>" for i in r["items"]) + "</ul>" for r in e["report"]) + "</details>")
     return page(f'{e["title"]}, {S["title"]}', "".join(out), "../../")
@@ -133,8 +232,9 @@ def feed(eps):
         pub = format_datetime(datetime.combine(Date.fromisoformat(e["date"]), Time(7), timezone.utc))
         items.append(f'<item><title>{h(title_text(e))}</title><link>{url}</link><guid isPermaLink="false">{GUID}-{e["date"]}</guid><pubDate>{pub}</pubDate>'
                      f'<description>{h(" ".join(e["summary"]))}</description><enclosure url="{url}episode.mp3" length="{size}" type="audio/mpeg"/>'
-                     f'<itunes:duration>{int(e["seconds"])}</itunes:duration></item>')
-    return ('<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel>'
+                     f'<itunes:duration>{int(e["seconds"])}</itunes:duration>'
+                     f'<podcast:chapters url="{url}chapters.json" type="application/json+chapters"/></item>')
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:podcast="https://podcastindex.org/namespace/1.0"><channel>'
             f'<title>{h(S["title"])}</title><link>{base}/</link><description>{h(S.get("description", "A daily show for one listener."))}</description>'
             f'<language>{h(S.get("language", "en"))}</language><itunes:author>{h(cast.and_list([cast.name(i) for i in cast.IDS]))} (AI hosts)</itunes:author><itunes:explicit>false</itunes:explicit>{"".join(items)}</channel></rss>\n')
 
@@ -144,11 +244,14 @@ def build():
     eps = sorted((read_json(p) for p in P["archive"].glob("*/episode.json")), key=lambda e: e["date"], reverse=True)
     threads = load_yaml("threads.yaml", "threads")
     write_text(site / "style.css", CSS + HOST_CSS)
-    write_text(site / "player.js", JS)
+    write_text(site / "player.js", JS.replace("KEEP", str(max(1, OFFLINE_KEEP))))
+    write_text(site / "sw.js", SW)
     for e in eps:
         d = site / "episodes" / e["date"]
         write_text(d / "index.html", episode_page(e, threads))
         if e["mp3"]:
+            write_text(d / "chapters.json", json.dumps({"version": "1.2.0", "chapters": [
+                {"startTime": round(t, 2), "title": title} for title, t in chapters(e)]}, ensure_ascii=False, indent=1) + "\n")
             (d / "episode.mp3").unlink(missing_ok=True)
             try:
                 os.link(P["archive"] / e["date"] / "episode.mp3", d / "episode.mp3")
@@ -164,10 +267,10 @@ def build():
         e = eps[0]
         base = f'episodes/{e["date"]}/'
         body = (f'<h1><a href="{base}index.html">{h(e["title"])}</a>{tag_badge(e)}</h1>{meta(e)}{player(e, base)}' + f'<p>{h(e["summary"][0])}</p>'
-                + "<ol>" + "".join(f'<li>{h(s["title"])}</li>' for s in e["rundown"]) + f'</ol><p><a href="{base}index.html">Show notes and transcript</a></p>')
+                + rundown(e) + f'<p><a href="{base}index.html">Show notes and transcript</a></p>')
         if eps[1:]:
             body += '<h2>Earlier</h2><ul class="archive">' + "".join(
-                f'<li><time>{e["date"]}</time><a href="episodes/{e["date"]}/index.html">{h(e["title"])}</a>{tag_badge(e)}<p>{h(e["summary"][0])}</p></li>' for e in eps[1:]) + "</ul>"
+                f'<li><time>{e["date"]}</time><span><a href="episodes/{e["date"]}/index.html">{h(e["title"])}</a>{tag_badge(e)}<span class="prog" data-ep="{e["date"]}"></span></span><p>{h(e["summary"][0])}</p></li>' for e in eps[1:]) + "</ul>"
     else:
         body = "<h1>Nothing on air yet</h1><p>The first episode appears here after the first run.</p>"
     write_text(site / "index.html", page(S["title"], body))
@@ -190,7 +293,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             host = self.headers.get("Host", "")
             text = open(path).read()
             if re.fullmatch(r"[A-Za-z0-9.-]+(:\d+)?", host):
-                text = text.replace(S["base_url"], f"http://{host}")
+                proto = self.headers.get("X-Forwarded-Proto", "http")
+                text = text.replace(S["base_url"], f'{"https" if proto == "https" else "http"}://{host}')
             body = text.encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/rss+xml; charset=utf-8")

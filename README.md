@@ -118,6 +118,14 @@ runs as.
 The site and feed are served on whatever address you open them at, by default on your own network. Episodes are built
 from full articles your agents read on your behalf, so keep the feed private unless you have thought about sharing it.
 
+Each episode page has a timestamp on every story, section and line; tap one to play from there. The player remembers
+where you stopped, per episode, and the home page shows how far you got in earlier ones. The feed carries the same
+chapters for podcast apps that read them (`chapters.json`).
+
+Opening an episode page also saves it on that device, so it plays with no network: the page, and the newest
+`site.offline_keep` episodes (default 3). Browsers allow this only over HTTPS or on localhost. Behind an HTTPS proxy
+(for example `tailscale serve`), the feed follows `X-Forwarded-Proto`, so its links come out as `https://`.
+
 ## Costs
 
 The engine itself costs nothing. Agent CLIs on a subscription cost nothing extra; check your provider's terms for

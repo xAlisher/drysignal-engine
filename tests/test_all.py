@@ -1,4 +1,4 @@
-import json, threading, time, http.server, urllib.request
+import json, re, threading, time, http.server, urllib.request
 import pytest
 from drysignal import agents, checks, common, fetch, pipeline, prompts, site, tts_worker, voice
 
@@ -136,6 +136,31 @@ def test_one_bad_factcheck_rewrites_two_block_the_script(home, monkeypatch):
     assert "word word" not in (home / "site/episodes/2026-12-01/index.html").read_text()
 
 
+def test_site_has_chapters_resume_and_offline(home, monkeypatch):
+    fake_agents(monkeypatch)
+    pipeline.run("2026-12-01")
+    d = home / "site/episodes/2026-12-01"
+    html = (d / "index.html").read_text()
+    assert "<function" not in html and 'data-ep="2026-12-01"' in html
+    assert re.search(r'<h3 data-t="[\d.]+"><button class="t"', html) and re.search(r'class="line [a-z]+" data-t=[\d.]+><button class="t"', html)
+    ch = json.loads((d / "chapters.json").read_text())["chapters"]
+    assert ch and ch[0]["startTime"] == 0 and [c["startTime"] for c in ch] == sorted(c["startTime"] for c in ch)
+    assert 'chapters.json" type="application/json+chapters"' in (home / "site/feed.xml").read_text()
+    js, sw = (home / "site/player.js").read_text(), (home / "site/sw.js").read_text()
+    assert "KEEP" not in js and "localStorage" in js and "serviceWorker" in js and "ds-pages" in sw and "createObjectURL" in js
+
+
+def test_story_times_point_at_each_story():
+    line = lambda t, *c: {"t": t, "claims": list(c), "speaker": "tape", "text": "x"}
+    e = {"mp3": True, "ledger": {"claims": [{"id": "c1", "story_id": "s1"}, {"id": "c2", "story_id": "s2"}, {"id": "c3", "story_id": "s3"}]},
+         "sections": [{"kind": "cold-open", "story_ids": ["s1"], "lines": [line(0, "c1")]},
+                      {"kind": "rundown", "story_ids": ["s1", "s2", "s3"], "lines": [line(10, "c2")]},
+                      {"kind": "deep", "story_ids": ["s1"], "lines": [line(20), line(25, "c1")]},
+                      {"kind": "quick", "story_ids": ["s2", "s3"], "lines": [line(40), line(45, "c2"), line(50, "c3")]}]}
+    assert site.story_times(e) == {"s1": 20, "s2": 45, "s3": 50}
+    assert [t for _, t in site.chapters({"sections": [dict(s, title="x") for s in e["sections"]]})] == [0, 10, 20, 40]
+
+
 def test_research_and_voice_failures_still_publish(home, monkeypatch):
     fake_agents(monkeypatch, research_ok=False, voice_ok=False)
     pipeline.run("2026-12-01")
@@ -155,6 +180,7 @@ def test_server_ranges_feed_host_and_traversal(home, monkeypatch):
     r = get(mp3, Range="bytes=2-4"); assert (r.status, r.read(), r.headers["Content-Range"]) == (206, b"234", "bytes 2-4/10")
     assert get(mp3, Range="bytes=-3").read() == b"789" and get(mp3, Range="bytes=7-").read() == b"789"
     assert f'{base}{mp3}' in get("/feed.xml").read().decode()
+    assert f'https://dry.example{mp3}' in get("/feed.xml", Host="dry.example", **{"X-Forwarded-Proto": "https"}).read().decode()
     for path in ("/../threads.yaml", "/%2e%2e/threads.yaml", "/episodes/", mp3 + "x"):
         with pytest.raises(urllib.error.HTTPError): get(path)
     srv.shutdown()
