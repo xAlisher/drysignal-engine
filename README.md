@@ -118,7 +118,9 @@ runs as.
 The site and feed are served on whatever address you open them at, by default on your own network. Episodes are built
 from full articles your agents read on your behalf, so keep the feed private unless you have thought about sharing it.
 
-Each episode page has a timestamp on every story, section and line; tap one to play from there. The player remembers
+The site has its own podcast-style player: a big play button, back 15 s and forward 30 s, previous and next chapter,
+a scrubber with chapter marks, a speed button it remembers, a mini player at the bottom while you read the transcript,
+and lock-screen and headphone controls. Each episode page has a timestamp on every story, section and line; tap one to play from there. The player remembers
 where you stopped, per episode, and the home page shows how far you got in earlier ones. The feed carries the same
 chapters for podcast apps that read them (`chapters.json`).
 
