@@ -220,7 +220,7 @@ def player(e, base):
         return '<p class="notice">The voices failed today, so this one is text only. The transcript and notes are complete.</p>'
     ch = json.dumps([[round(t, 2), title] for title, t in chapters(e)], ensure_ascii=False)
     return (f'<div class="player" data-chapters="{h(ch)}" data-title="{h(e["title"])}" data-show="{h(S["title"])}">'
-            f'<audio controls preload="metadata" src="{base}episode.mp3" data-ep="{h(e["date"])}"></audio>'
+            f'<audio controls preload="metadata" src="{base}episode.mp3?v={int((e["seconds"] or 0) * 100)}" data-ep="{h(e["date"])}"></audio>'
             '<p class="status" aria-live="polite"></p></div>')
 
 
