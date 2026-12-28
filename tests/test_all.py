@@ -466,6 +466,53 @@ def test_add_music_splices_cues_and_shifts_timestamps(tmp_path, monkeypatch):
     starts, seconds = voice.add_music(wav, lines, [0.0, 2.0, 4.0], 6.0, {"ident": "ident.wav", "outro": "outro.wav", "pad_ms": 500}, "ID.")
     assert starts == [0.0, 4.5, 6.5]           # 2 s ident + 0.5 s pad before line 1
     assert abs(seconds - 11.5) < 0.05          # 6 voice + 2.5 ident + 3 outro
-    assert voice._probe(wav)[1] == 24000       # still the voice track's rate
+    assert voice._probe(wav)[1] == 44100       # mixed at 44.1 kHz so the music keeps its top end
+    ch = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=channels", "-of", "csv=p=0", str(wav)], capture_output=True, text=True).stdout
+    assert ch.strip() == "2"                   # stereo: the music keeps its width
     with pytest.raises(FileNotFoundError):
         voice.add_music(wav, lines, [0.0, 2.0, 4.0], 6.0, {"outro": "nope.wav"})
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="needs ffmpeg")
+def test_pan_seats_voices_without_clipping(tmp_path):
+    import subprocess, wave, sys as _sys
+    from pathlib import Path
+    py = next((c for c in (_sys.executable, "/usr/bin/python3") if __import__("os").path.exists(c)
+               and not subprocess.run([c, "-c", "import numpy"], capture_output=True).returncode), None)
+    if not py:
+        pytest.skip("needs a Python with numpy for the worker")
+    src = tmp_path / "v.wav"
+    with wave.open(str(src), "wb") as w:                     # 2 s of full-scale square wave, the worst case for clipping
+        w.setnchannels(1), w.setsampwidth(2), w.setframerate(1000)
+        w.writeframes(b"".join((32767 if (i // 5) % 2 else -32768).to_bytes(2, "little", signed=True) for i in range(2000)))
+    job = tmp_path / "pan.json"
+    job.write_text(json.dumps({"wav": str(src), "out": str(tmp_path / "s.wav"), "segments": [[0, -1], [1.0, 0.25]]}))
+    subprocess.run([py, str(Path(tts_worker.__file__)), "pan", str(job)], check=True)
+    with wave.open(str(tmp_path / "s.wav")) as r:
+        assert r.getnchannels() == 2 and r.getnframes() == 2000
+        import array
+        a = array.array("h", r.readframes(2000))
+    left, right = a[0::2], a[1::2]
+    assert max(map(abs, right[:1000])) == 0 and max(map(abs, left[:1000])) >= 32766   # hard left for the first second
+    l2, r2 = max(map(abs, left[1000:])), max(map(abs, right[1000:]))
+    assert 0.5 < l2 / 32768 < 0.6 and 0.8 < r2 / 32768 < 0.85                         # slightly right, constant power
+    assert voice.pans([{"speaker": "tape"}], {"cast": {"tape": {"pan": -0.2}}}) == [[0, -0.2]]
+    assert voice.pans([{"speaker": "tape"}], {"cast": {"tape": {}}}) == []
+
+
+def test_cover_art_shows_on_page_feed_and_lock_screen(home, monkeypatch):
+    fake_agents(monkeypatch)
+    pipeline.run("2026-12-01")
+    (home / "archive/2026-12-01/cover.jpg").write_bytes(b"\xff\xd8jpeg")
+    site.build()
+    d = home / "site/episodes/2026-12-01"
+    html, feed = (d / "index.html").read_text(), (home / "site/feed.xml").read_text()
+    assert (d / "cover.jpg").read_bytes() == b"\xff\xd8jpeg"
+    assert '<img class="art" src="cover.jpg?v=6"' in html and 'data-art="cover.jpg?v=6"' in html
+    assert 'episodes/2026-12-01/cover.jpg"/>' in feed and "<itunes:image" in feed
+    assert "artwork:" in (home / "site/player.js").read_text()
+    newer = home / "archive/2026-12-02"; newer.mkdir()  # a newer episode moves this one into "Earlier", with a thumbnail
+    (newer / "episode.json").write_text((home / "archive/2026-12-01/episode.json").read_text().replace('"date": "2026-12-01"', '"date": "2026-12-02"'))
+    (newer / "episode.mp3").write_bytes(b"0")
+    site.build()
+    assert '<img class="thumb" src="episodes/2026-12-01/cover.jpg?v=6"' in (home / "site/index.html").read_text()

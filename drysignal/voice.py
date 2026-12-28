@@ -93,6 +93,7 @@ def build_job(lines, work):
 
 
 STING_BEFORE = ("deep", "medium", "threads", "quick")
+MIX_RATE = 44100
 
 
 def music_plan(lines, m, station_id=""):
@@ -110,15 +111,41 @@ def music_plan(lines, m, station_id=""):
     return sorted(out)
 
 
-def _probe(path):
-    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration:stream=sample_rate", "-of", "json", str(path)],
+def _probe(path, channels=False):
+    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration:stream=sample_rate,channels", "-of", "json", str(path)],
                        check=True, capture_output=True, text=True)
     d = json.loads(r.stdout)
-    return float(d["format"]["duration"]), int(d["streams"][0]["sample_rate"])
+    out = float(d["format"]["duration"]), int(d["streams"][0]["sample_rate"])
+    return out + (int(d["streams"][0]["channels"]),) if channels else out
 
 
-def _loudness(path):
-    r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(path), "-af", "loudnorm=print_format=json", "-f", "null", "-"],
+def pans(lines, v=None):
+    """[[start, pan]] per line from voice.cast.<speaker>.pan; empty when every voice is centred."""
+    cast = (v or _v())["cast"]
+    if not any(c.get("pan") for c in cast.values()):
+        return []
+    return [[i, float(cast.get(l["speaker"], {}).get("pan") or 0)] for i, l in enumerate(lines)]
+
+
+def place_voices(wav, lines, starts, v=None):
+    """Seat the hosts slightly apart in stereo (voice.cast.<speaker>.pan, -1 left .. 1 right). Replaces wav; False if all centred."""
+    v = v or _v()
+    p = pans(lines, v)
+    if not p:
+        return False
+    job = Path(str(wav) + ".pan.json")
+    out = Path(str(wav) + ".stereo.wav")
+    write_json(job, {"wav": str(wav), "out": str(out), "segments": [[starts[i], x] for i, x in p]})
+    subprocess.run([os.path.expanduser(v["python"]), str(Path(__file__).with_name("tts_worker.py")), "pan", str(job)], check=True, timeout=600)
+    os.replace(out, wav)
+    job.unlink()
+    return True
+
+
+def _loudness(path, above_hz=0, pre=""):
+    """Integrated loudness (LUFS), optionally only above a frequency: what a phone speaker or earbud actually plays."""
+    hp = (pre + "," if pre else "") + (f"highpass=f={above_hz}:poles=2," if above_hz else "")
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(path), "-af", hp + "loudnorm=print_format=json", "-f", "null", "-"],
                        check=True, capture_output=True, text=True)
     return float(json.loads(r.stderr[r.stderr.rindex("{"):r.stderr.rindex("}") + 1])["input_i"])
 
@@ -135,19 +162,28 @@ def add_music(wav, lines, starts, seconds, m, station_id=""):
     missing = [str(f) for f in files.values() if not f.is_file()]
     if missing:
         raise FileNotFoundError(", ".join(missing))
-    _, sr = _probe(wav)
-    voice_i, under, pad = _loudness(wav), float(m.get("under_db", 4)), m.get("pad_ms", 400) / 1000
-    info = {k: (_probe(f)[0], voice_i - under - _loudness(f)) for k, f in files.items()}
+    # Level-match where people hear it: bass-heavy music measures loud but sounds quiet on small speakers.
+    hz = m.get("match_above_hz", 150)
+    stereo_voice = _probe(wav, channels=True)[2] == 2
+    # A mono voice goes into both channels in full, which reads 3 LU louder than the mono file it was measured as.
+    voice_i, under, pad = _loudness(wav, hz) + (0 if stereo_voice else 3.01), float(m.get("under_db", 4)), m.get("pad_ms", 400) / 1000
+    # A gentle low shelf keeps the kick and sub bass from booming on headphones once the cue is matched above `hz`.
+    eq = f"bass=g={float(m['bass_db'])}:f={m.get('bass_hz', 120)}" if m.get("bass_db") else ""
+    info = {k: (_probe(f)[0], voice_i - under - _loudness(f, hz, eq)) for k, f in files.items()}
     args, chain, parts, prev = ["ffmpeg", "-v", "error", "-y", "-i", str(wav)], [], [], 0.0
-    fmt = f"aresample={sr},aformat=sample_fmts=fltp:channel_layouts=mono"
+    # The mix is 44.1 kHz stereo: the voices sit in the centre, the music keeps its width and its top end.
+    sr = MIX_RATE
+    vfmt = (f"aresample={sr},aformat=sample_fmts=fltp:channel_layouts=stereo" if stereo_voice else
+            f"aresample={sr},aformat=sample_fmts=fltp:channel_layouts=mono,pan=stereo|c0=c0|c1=c0")
+    fmt = f"aresample={sr},aformat=sample_fmts=fltp:channel_layouts=stereo"
     new_starts, shift, j = [], 0.0, 0
     for n, (idx, cue) in enumerate(plan, 1):
         at = starts[idx] if idx < len(starts) else seconds
         dur, gain = info[cue]
         tail = pad if idx < len(lines) else 0.0
         args += ["-i", str(files[cue])]
-        chain.append(f"[0]atrim=start={prev:.4f}:end={at:.4f},asetpts=PTS-STARTPTS,{fmt}[v{n}]")
-        chain.append(f"[{n}]{fmt},volume={gain:.2f}dB,afade=t=in:d=0.01,apad=pad_dur={tail:.3f}[c{n}]")
+        chain.append(f"[0]atrim=start={prev:.4f}:end={at:.4f},asetpts=PTS-STARTPTS,{vfmt}[v{n}]")
+        chain.append(f"[{n}]{fmt},{eq + ',' if eq else ''}volume={gain:.2f}dB,alimiter=limit=0.9:level=disabled,afade=t=in:d=0.01,apad=pad_dur={tail:.3f}[c{n}]")
         parts += [f"[v{n}]", f"[c{n}]"]
         while j < len(starts) and j < idx:
             new_starts.append(round(starts[j] + shift, 2)); j += 1
@@ -155,7 +191,7 @@ def add_music(wav, lines, starts, seconds, m, station_id=""):
         prev = at
     while j < len(starts):
         new_starts.append(round(starts[j] + shift, 2)); j += 1
-    chain.append(f"[0]atrim=start={prev:.4f},asetpts=PTS-STARTPTS,{fmt}[vend]")
+    chain.append(f"[0]atrim=start={prev:.4f},asetpts=PTS-STARTPTS,{vfmt}[vend]")
     parts.append("[vend]")
     chain.append("".join(parts) + f"concat=n={len(parts)}:v=0:a=1[out]")
     out = Path(str(wav) + ".music.wav")
@@ -176,9 +212,17 @@ def make(lines, work, mp3, log=None):
     t = read_json(work / "times.json")
     starts, seconds = t["starts"], t["seconds"]
     m = common.CFG.get("music") or {}
+    channels, bitrate = "1", v["bitrate"]
+    try:
+        if place_voices(job["wav"], lines, starts, v):
+            channels, bitrate = "2", v.get("stereo_bitrate", "128k")
+    except Exception as e:
+        if log is not None:
+            log.append(f"Stereo seating skipped ({type(e).__name__}); voices are centred.")
     if any(m.get(k) for k in ("ident", "sting", "outro")):
         try:
             starts, seconds = add_music(job["wav"], lines, starts, seconds, m, (common.CFG.get("show") or {}).get("station_id", ""))
+            channels, bitrate = "2", v.get("stereo_bitrate", m.get("bitrate", "128k"))
             if log is not None:
                 log.append("Music cues: " + ", ".join(sorted({c for _, c in music_plan(lines, m, (common.CFG.get("show") or {}).get("station_id", ""))})) + ".")
         except Exception as e:
@@ -192,6 +236,6 @@ def make(lines, work, mp3, log=None):
     measured = (f":measured_I={m['input_i']}:measured_TP={m['input_tp']}:measured_LRA={m['input_lra']}"
                 f":measured_thresh={m['input_thresh']}:offset={m['target_offset']}:linear=true")
     subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", job["wav"], "-af", target + measured,
-                    "-ar", "44100", "-ac", "1", "-b:a", v["bitrate"], str(mp3)], check=True)
+                    "-ar", "44100", "-ac", channels, "-b:a", bitrate, str(mp3)], check=True)
     os.unlink(job["wav"])
     return starts, seconds

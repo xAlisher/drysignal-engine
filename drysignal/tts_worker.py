@@ -1,4 +1,5 @@
-"""Runs in the Kokoro venv: job.json -> one 24 kHz mono WAV, plus the start time of every line."""
+"""Runs in the Kokoro venv: job.json -> one 24 kHz mono WAV, plus the start time of every line.
+`tts_worker.py pan job.json` turns that mono WAV into stereo, each stretch at its own position."""
 import json, re, sys, wave
 
 SR = 24000
@@ -80,5 +81,28 @@ def main():
     json.dump({"starts": starts, "seconds": round(t / SR, 2)}, open(job["times"], "w"))
 
 
+def pan(job):
+    """Constant-power pan per stretch: {"wav": mono in, "out": stereo out, "segments": [[start seconds, pan -1..1], ...]}.
+    Centre is 0.707 per channel, so a centred voice is as loud as the mono original and nothing can clip."""
+    import numpy as np
+
+    with wave.open(job["wav"]) as r:
+        sr, x = r.getframerate(), np.frombuffer(r.readframes(r.getnframes()), "<i2").astype(np.float32)
+    gains = np.empty((len(x), 2), np.float32)
+    segs = sorted(job["segments"]) or [[0, 0]]
+    bounds = [min(len(x), max(0, int(round(t * sr)))) for t, _ in segs] + [len(x)]
+    bounds[0] = 0
+    for (_, p), a, b in zip(segs, bounds, bounds[1:]):
+        th = (max(-1.0, min(1.0, float(p))) + 1) * np.pi / 4
+        gains[a:b] = (np.cos(th), np.sin(th))
+    y = np.clip(np.round(x[:, None] * gains), -32768, 32767).astype("<i2")
+    with wave.open(job["out"], "wb") as w:
+        w.setnchannels(2), w.setsampwidth(2), w.setframerate(sr)
+        w.writeframes(y.tobytes())
+
+
 if __name__ == "__main__":
-    main()
+    if sys.argv[1] == "pan":
+        pan(json.load(open(sys.argv[2])))
+    else:
+        main()

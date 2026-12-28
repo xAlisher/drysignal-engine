@@ -90,6 +90,16 @@ below the voices (`under_db`), so the jokes and the timing of the hosts stay as 
 shift to match. If a file is missing, the episode is published with voices only and the production notes say so.
 See the commented `music:` block in the example config.
 
+Voices can sit slightly apart in stereo: `voice.cast.<speaker>.pan`, from -1 (left) to 1 (right); 0.25 is a small seat,
+about 3.5 dB between the ears. An episode with seated voices or music is stereo (`voice.stereo_bitrate`, default 128k).
+Music is level-matched above `music.match_above_hz` (default 150 Hz), where phone speakers and earbuds play, and
+`music.bass_db` adds a low shelf so the kick does not boom on headphones.
+
+## Cover art
+
+Put a square `cover.jpg` (1400 px or more) in `archive/<date>/` and rebuild the site (`drysignal site`). It shows on the
+episode page and the home page, goes into the feed as the episode's artwork, and appears on the phone's lock screen.
+
 ## Safety
 
 - Every agent runs in an empty temporary directory, with no file or shell tools. Only the web roles get web search

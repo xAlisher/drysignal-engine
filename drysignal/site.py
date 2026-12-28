@@ -35,7 +35,9 @@ audio{width:100%}.archive{list-style:none;padding:0}.archive li{display:grid;gri
 .notice{background:var(--panel);padding:.8rem 1rem}
 .tag{font-family:var(--mono);font-size:.72rem;vertical-align:middle;padding:.12rem .42rem;border:1px solid var(--signal);color:var(--signal);border-radius:3px;margin-left:.5rem}
 .player{margin:1.4rem 0 1.6rem;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:1rem 1.1rem .7rem}
-.player audio{display:block;width:100%;margin:0}.player .status{margin:.5rem 0 0;text-align:center}
+.player audio{display:block;width:100%;margin:0}
+.thumb{float:left;width:3.5rem;height:3.5rem;border-radius:6px;margin:.2rem .8rem .2rem 0;object-fit:cover}.archive li::after{content:"";display:block;clear:both}
+.player .art{display:block;width:min(100%,20rem);height:auto;aspect-ratio:1;margin:.2rem auto 1rem;border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.45)}.player .status{margin:.5rem 0 0;text-align:center}
 .pl-ch{font-family:var(--mono);font-size:.78rem;color:var(--signal);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:1.25em;text-align:center}
 .pl-bar{position:relative;height:2.75rem;display:flex;align-items:center;margin:.1rem 0 0}
 .pl-bar input{-webkit-appearance:none;appearance:none;width:100%;height:2.75rem;margin:0;background:transparent;cursor:pointer;touch-action:none}
@@ -124,7 +126,8 @@ if(a){
       left.textContent='−'+clk(Math.max(0,d-t));mProg.firstChild.style.width=(t/d*100)+'%';rg.setAttribute('aria-valuetext',clk(t)+' of '+clk(d))}
     const i=chAt(t),name=i>=0?CH[i][1]:'';
     if(i!==lastCh){lastCh=i;chEl.textContent=name?(i+1)+' / '+CH.length+' · '+name:'';mTxt.firstChild.textContent=name||P.dataset.title;
-      if(ms&&window.MediaMetadata)ms.metadata=new MediaMetadata({title:name?name+' · '+P.dataset.title:P.dataset.title,artist:P.dataset.show||'',album:P.dataset.title})}
+      if(ms&&window.MediaMetadata)ms.metadata=new MediaMetadata({title:name?name+' · '+P.dataset.title:P.dataset.title,artist:P.dataset.show||'',album:P.dataset.title,
+        artwork:P.dataset.art?[{src:new URL(P.dataset.art,location).href,sizes:'1400x1400',type:'image/jpeg'}]:[]})}
     mTxt.lastChild.textContent=clk(t)+(d?' / '+clk(d):'');
     if(ms&&d&&ms.setPositionState){try{ms.setPositionState({duration:d,position:Math.min(t,d),playbackRate:a.playbackRate})}catch(e){}}
   }
@@ -162,7 +165,7 @@ if(a){
 }
 async function saveOffline(url,saved){
   // This page and what it needs, so it opens without a network too.
-  caches.open('ds-pages').then(p=>p.addAll([location.href.split('#')[0],new URL('index.html',root).href,new URL('style.css',root).href,new URL('player.js',root).href])).catch(()=>{});
+  caches.open('ds-pages').then(p=>p.addAll([location.href.split('#')[0],new URL('index.html',root).href,new URL('style.css',root).href,new URL('player.js',root).href].concat((document.querySelector('.player')||{dataset:{}}).dataset.art?[new URL(document.querySelector('.player').dataset.art,location).href]:[]))).catch(()=>{});
   const c=await caches.open('ds-audio');
   const note=t=>{os.textContent=t};
   if(!saved&&!await c.match(url)){
@@ -219,7 +222,9 @@ def player(e, base):
     if not e["mp3"]:
         return '<p class="notice">The voices failed today, so this one is text only. The transcript and notes are complete.</p>'
     ch = json.dumps([[round(t, 2), title] for title, t in chapters(e)], ensure_ascii=False)
-    return (f'<div class="player" data-chapters="{h(ch)}" data-title="{h(e["title"])}" data-show="{h(S["title"])}">'
+    src = f'{base}cover.jpg?v={e["cover"]}' if e.get("cover") else ""
+    art = f'<img class="art" src="{src}" alt="Cover art: {h(e["title"])}" width="1400" height="1400">' if src else ""
+    return (f'<div class="player" data-chapters="{h(ch)}" data-title="{h(e["title"])}" data-show="{h(S["title"])}" data-art="{src}">{art}'
             f'<audio controls preload="metadata" src="{base}episode.mp3?v={int((e["seconds"] or 0) * 100)}" data-ep="{h(e["date"])}"></audio>'
             '<p class="status" aria-live="polite"></p></div>')
 
@@ -267,6 +272,12 @@ def meta(e):
 
 def tag_badge(e):
     return f'<span class="tag">{h(e["tag"])}</span>' if e.get("tag") else ""
+
+
+def thumb(e):
+    if not e.get("cover"):
+        return ""
+    return f'<img class="thumb" src="episodes/{e["date"]}/cover.jpg?v={e["cover"]}" alt="" width="56" height="56" loading="lazy">'
 
 
 def title_text(e):
@@ -326,7 +337,8 @@ def feed(eps):
         items.append(f'<item><title>{h(title_text(e))}</title><link>{url}</link><guid isPermaLink="false">{GUID}-{e["date"]}</guid><pubDate>{pub}</pubDate>'
                      f'<description>{h(" ".join(e["summary"]))}</description><enclosure url="{url}episode.mp3" length="{size}" type="audio/mpeg"/>'
                      f'<itunes:duration>{int(e["seconds"])}</itunes:duration>'
-                     f'<podcast:chapters url="{url}chapters.json" type="application/json+chapters"/></item>')
+                     f'<podcast:chapters url="{url}chapters.json" type="application/json+chapters"/>'
+                     + (f'<itunes:image href="{url}cover.jpg"/>' if e.get("cover") else "") + '</item>')
     return ('<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:podcast="https://podcastindex.org/namespace/1.0"><channel>'
             f'<title>{h(S["title"])}</title><link>{base}/</link><description>{h(S.get("description", "A daily show for one listener."))}</description>'
             f'<language>{h(S.get("language", "en"))}</language><itunes:author>{h(cast.and_list([cast.name(i) for i in cast.IDS]))} (AI hosts)</itunes:author><itunes:explicit>false</itunes:explicit>{"".join(items)}</channel></rss>\n')
@@ -335,6 +347,9 @@ def feed(eps):
 def build():
     site = P["site"]
     eps = sorted((read_json(p) for p in P["archive"].glob("*/episode.json")), key=lambda e: e["date"], reverse=True)
+    for e in eps:  # optional per-episode art: archive/<date>/cover.jpg (square, 1400 px or more for podcast apps)
+        art = P["archive"] / e["date"] / "cover.jpg"
+        e["cover"] = art.stat().st_size if art.is_file() else None
     threads = load_yaml("threads.yaml", "threads")
     write_text(site / "style.css", CSS + HOST_CSS)
     write_text(site / "player.js", JS.replace("KEEP", str(max(1, OFFLINE_KEEP))))
@@ -342,6 +357,12 @@ def build():
     for e in eps:
         d = site / "episodes" / e["date"]
         write_text(d / "index.html", episode_page(e, threads))
+        if e.get("cover"):
+            (d / "cover.jpg").unlink(missing_ok=True)
+            try:
+                os.link(P["archive"] / e["date"] / "cover.jpg", d / "cover.jpg")
+            except OSError:
+                shutil.copy(P["archive"] / e["date"] / "cover.jpg", d / "cover.jpg")
         if e["mp3"]:
             write_text(d / "chapters.json", json.dumps({"version": "1.2.0", "chapters": [
                 {"startTime": round(t, 2), "title": title} for title, t in chapters(e)]}, ensure_ascii=False, indent=1) + "\n")
@@ -363,7 +384,7 @@ def build():
                 + rundown(e) + f'<p><a href="{base}index.html">Show notes and transcript</a></p>')
         if eps[1:]:
             body += '<h2>Earlier</h2><ul class="archive">' + "".join(
-                f'<li><time>{e["date"]}</time><span><a href="episodes/{e["date"]}/index.html">{h(e["title"])}</a>{tag_badge(e)}<span class="prog" data-ep="{e["date"]}"></span></span><p>{h(e["summary"][0])}</p></li>' for e in eps[1:]) + "</ul>"
+                f'<li><time>{e["date"]}</time><span>{thumb(e)}<a href="episodes/{e["date"]}/index.html">{h(e["title"])}</a>{tag_badge(e)}<span class="prog" data-ep="{e["date"]}"></span></span><p>{h(e["summary"][0])}</p></li>' for e in eps[1:]) + "</ul>"
     else:
         body = "<h1>Nothing on air yet</h1><p>The first episode appears here after the first run.</p>"
     write_text(site / "index.html", page(S["title"], body))
