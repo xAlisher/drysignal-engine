@@ -92,7 +92,79 @@ def build_job(lines, work):
     }
 
 
-def make(lines, work, mp3):
+STING_BEFORE = ("deep", "medium", "threads", "quick")
+
+
+def music_plan(lines, m, station_id=""):
+    """Where the cues go, as (index of the line they play before, cue). An index of len(lines) means after the last line.
+    ident: after the spoken station ID. sting: before each story section. outro: after the last line."""
+    out = []
+    sid = (station_id or "").strip()
+    for i, l in enumerate(lines):
+        if m.get("sting") and i > 0 and l.get("section_start") and l.get("section_kind") in m.get("sting_before", STING_BEFORE):
+            out.append((i, "sting"))
+        if m.get("ident") and sid and l["speaker"] == NARRATOR and l["text"].strip() == sid and not any(k == "ident" for _, k in out):
+            out.append((i + 1, "ident"))
+    if m.get("outro") and lines:
+        out.append((len(lines), "outro"))
+    return sorted(out)
+
+
+def _probe(path):
+    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration:stream=sample_rate", "-of", "json", str(path)],
+                       check=True, capture_output=True, text=True)
+    d = json.loads(r.stdout)
+    return float(d["format"]["duration"]), int(d["streams"][0]["sample_rate"])
+
+
+def _loudness(path):
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(path), "-af", "loudnorm=print_format=json", "-f", "null", "-"],
+                       check=True, capture_output=True, text=True)
+    return float(json.loads(r.stderr[r.stderr.rindex("{"):r.stderr.rindex("}") + 1])["input_i"])
+
+
+def add_music(wav, lines, starts, seconds, m, station_id=""):
+    """Splice the show's music cues into the voice track, level-matched to the voices (m['under_db'] below them).
+    Returns new (starts, seconds); the voice wav is replaced in place. Nothing is mixed under a voice."""
+    plan = music_plan(lines, m, station_id)
+    if not plan:
+        return starts, seconds
+    root = common.ROOT
+    files = {k: Path(os.path.expanduser(m[k])) for k in ("ident", "sting", "outro") if m.get(k)}
+    files = {k: (f if f.is_absolute() else root / f) for k, f in files.items()}
+    missing = [str(f) for f in files.values() if not f.is_file()]
+    if missing:
+        raise FileNotFoundError(", ".join(missing))
+    _, sr = _probe(wav)
+    voice_i, under, pad = _loudness(wav), float(m.get("under_db", 4)), m.get("pad_ms", 400) / 1000
+    info = {k: (_probe(f)[0], voice_i - under - _loudness(f)) for k, f in files.items()}
+    args, chain, parts, prev = ["ffmpeg", "-v", "error", "-y", "-i", str(wav)], [], [], 0.0
+    fmt = f"aresample={sr},aformat=sample_fmts=fltp:channel_layouts=mono"
+    new_starts, shift, j = [], 0.0, 0
+    for n, (idx, cue) in enumerate(plan, 1):
+        at = starts[idx] if idx < len(starts) else seconds
+        dur, gain = info[cue]
+        tail = pad if idx < len(lines) else 0.0
+        args += ["-i", str(files[cue])]
+        chain.append(f"[0]atrim=start={prev:.4f}:end={at:.4f},asetpts=PTS-STARTPTS,{fmt}[v{n}]")
+        chain.append(f"[{n}]{fmt},volume={gain:.2f}dB,afade=t=in:d=0.01,apad=pad_dur={tail:.3f}[c{n}]")
+        parts += [f"[v{n}]", f"[c{n}]"]
+        while j < len(starts) and j < idx:
+            new_starts.append(round(starts[j] + shift, 2)); j += 1
+        shift += dur + tail
+        prev = at
+    while j < len(starts):
+        new_starts.append(round(starts[j] + shift, 2)); j += 1
+    chain.append(f"[0]atrim=start={prev:.4f},asetpts=PTS-STARTPTS,{fmt}[vend]")
+    parts.append("[vend]")
+    chain.append("".join(parts) + f"concat=n={len(parts)}:v=0:a=1[out]")
+    out = Path(str(wav) + ".music.wav")
+    subprocess.run(args + ["-filter_complex", ";".join(chain), "-map", "[out]", str(out)], check=True)
+    os.replace(out, wav)
+    return new_starts, _probe(wav)[0]
+
+
+def make(lines, work, mp3, log=None):
     """Voice the lines into mp3. Returns (start seconds per line, total seconds)."""
     v = _v()
     job = build_job(lines, work)
@@ -101,6 +173,17 @@ def make(lines, work, mp3):
     subprocess.run(["nice", "-n", "10", os.path.expanduser(v["python"]),
                     str(Path(__file__).with_name("tts_worker.py")), str(work / "tts-job.json")],
                    check=True, timeout=7200, env={**os.environ, "OMP_NUM_THREADS": str(n)})
+    t = read_json(work / "times.json")
+    starts, seconds = t["starts"], t["seconds"]
+    m = common.CFG.get("music") or {}
+    if any(m.get(k) for k in ("ident", "sting", "outro")):
+        try:
+            starts, seconds = add_music(job["wav"], lines, starts, seconds, m, (common.CFG.get("show") or {}).get("station_id", ""))
+            if log is not None:
+                log.append("Music cues: " + ", ".join(sorted({c for _, c in music_plan(lines, m, (common.CFG.get("show") or {}).get("station_id", ""))})) + ".")
+        except Exception as e:
+            if log is not None:
+                log.append(f"Music cues skipped ({type(e).__name__}: {e}); the episode is voices only.")
     # Two passes: measure the loudness, then apply one constant gain.
     target = f"loudnorm=I={v['lufs']}:TP=-1.5:LRA=11"
     r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", job["wav"], "-af", target + ":print_format=json",
@@ -111,5 +194,4 @@ def make(lines, work, mp3):
     subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", job["wav"], "-af", target + measured,
                     "-ar", "44100", "-ac", "1", "-b:a", v["bitrate"], str(mp3)], check=True)
     os.unlink(job["wav"])
-    t = read_json(work / "times.json")
-    return t["starts"], t["seconds"]
+    return starts, seconds

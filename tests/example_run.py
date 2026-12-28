@@ -37,7 +37,7 @@ def call(role, system, prompt, schema, web, log):
             "memory": {"summary": list("abcde"), "updates": [], "new_threads": [], "obituaries_aired": []}}[role]
 
 
-def make(lines, work, mp3):
+def make(lines, work, mp3, log=None):
     mp3.write_bytes(b"0")
     return [0.0] * len(lines), 60.0
 

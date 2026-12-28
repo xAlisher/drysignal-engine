@@ -339,7 +339,7 @@ def run(date):
     write_json(r.work / "script.json", script)
     write_text(r.work / "script.md", checks.to_markdown(script, date))
     lines = [l for s in script["sections"] for l in s["lines"]]
-    voice_lines = [{**l, "section_start": idx == 0 and s_idx > 0}
+    voice_lines = [{**l, "section_start": idx == 0 and s_idx > 0, "section_kind": s["kind"]}
                    for s_idx, s in enumerate(script["sections"])
                    for idx, l in enumerate(s["lines"])]
 
@@ -347,7 +347,7 @@ def run(date):
     ep_dir.mkdir(parents=True, exist_ok=True)
     say(f"voice: {len(lines)} lines, {checks.words(script)} words")
     try:
-        starts, seconds = voice.make(voice_lines, r.work, ep_dir / "episode.mp3")
+        starts, seconds = voice.make(voice_lines, r.work, ep_dir / "episode.mp3", r.log)
         for l, t in zip(lines, starts):
             l["t"] = t
         mp3 = "episode.mp3"

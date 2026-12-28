@@ -82,6 +82,14 @@ Hosts without a lane are guest chairs. The `maker` is used for conflict-of-inter
 sounds like its model and not like the producer. A program checks every rewrite (same claims, similar length, no
 markup) and keeps the producer's line wherever a rewrite breaks a rule.
 
+## Music
+
+A show can add music without touching the script: an ident after the spoken station ID, a short sting before each
+story section, an outro after the last line. Cues are spliced between lines, never under a voice, and set a few LU
+below the voices (`under_db`), so the jokes and the timing of the hosts stay as written. Timestamps and chapters
+shift to match. If a file is missing, the episode is published with voices only and the production notes say so.
+See the commented `music:` block in the example config.
+
 ## Safety
 
 - Every agent runs in an empty temporary directory, with no file or shell tools. Only the web roles get web search

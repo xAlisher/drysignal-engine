@@ -78,6 +78,15 @@ show:
   memory_git: false          # commit and push threads.yaml and gags.yaml after each episode (branch main only)
   notify: true               # desktop notification when a run fails (notify-send, where there is one)
 
+# Optional music cues, spliced between lines (never under a voice) and level-matched to the voices.
+# Paths are relative to the show folder. Leave a cue out to skip it.
+# music:
+#   ident: music/ident.wav    # after the spoken station ID
+#   sting: music/sting.wav    # before each story section (sting_before: [deep, medium, threads, quick])
+#   outro: music/outro.wav    # after the last line
+#   under_db: 4               # music sits this many LU below the voices
+#   pad_ms: 400               # breath after a cue before the next line
+
 voice:
   engine: kokoro
   # Kokoro v1.0 ONNX, in its own Python environment (pip install kokoro-onnx soundfile numpy):

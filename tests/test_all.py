@@ -103,7 +103,7 @@ def fake_agents(monkeypatch, bad_checks=0, research_ok=True, voice_ok=True, stud
                 "spring_voice": {"lines": []}, "plate_voice": {"lines": [{"line": 4, "text": "Plate, own words.", "claims": []}]},
                 "memory": {"summary": list("abcde"), "updates": [], "new_threads": [{"id": "new", "title": "New", "summary": "s", "open_questions": ["q"],
                            "timeline": [{"date": "2026-12-01", "event": "e", "source_url": "https://a.example/1"}, {"date": "2026-12-01", "event": "made up", "source_url": "https://nope.example"}]}], "obituaries_aired": []}}[role]
-    def make(lines, work, mp3):
+    def make(lines, work, mp3, log=None):
         if not voice_ok: raise RuntimeError("no voice")
         mp3.write_bytes(b"0123456789"); return [float(i) for i in range(len(lines))], 61.0
     monkeypatch.setattr(pipeline.agents, "call", call)
@@ -441,3 +441,31 @@ def test_openrouter_call_has_one_overall_deadline(monkeypatch):
     t0 = time.time()
     ok, out, err, meta = agents._openrouter({"model": "m", "minutes": 0.01}, "sys", "hi", {"type": "object"})
     assert not ok and "timed out" in err and time.time() - t0 < 2
+
+
+def test_music_plan_places_ident_stings_and_outro():
+    n = lambda text, **k: {"speaker": voice.NARRATOR, "text": text, **k}
+    t = lambda **k: {"speaker": "tape", "text": "x", **k}
+    lines = [t(), n("Low chord."), t(section_start=True, section_kind="rundown"), t(section_start=True, section_kind="deep"), t(),
+             t(section_start=True, section_kind="quick"), t(section_start=True, section_kind="outro")]
+    m = {"ident": "i.wav", "sting": "s.wav", "outro": "o.wav"}
+    assert voice.music_plan(lines, m, "Low chord.") == [(2, "ident"), (3, "sting"), (5, "sting"), (7, "outro")]
+    assert voice.music_plan(lines, {"outro": "o.wav"}, "Low chord.") == [(7, "outro")]
+    assert voice.music_plan(lines, {"ident": "i.wav"}, "") == []  # no station ID configured: no ident
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="needs ffmpeg")
+def test_add_music_splices_cues_and_shifts_timestamps(tmp_path, monkeypatch):
+    import subprocess
+    tone = lambda path, secs, rate, ch: subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"sine=f=220:d={secs}:r={rate}",
+                                                         "-ac", str(ch), str(path)], check=True)
+    wav = tmp_path / "v.wav"; tone(wav, 6, 24000, 1)
+    tone(tmp_path / "ident.wav", 2, 48000, 2); tone(tmp_path / "outro.wav", 3, 48000, 2)
+    monkeypatch.setattr(common, "ROOT", tmp_path)
+    lines = [{"speaker": voice.NARRATOR, "text": "ID."}, {"speaker": "tape", "text": "a"}, {"speaker": "tape", "text": "b"}]
+    starts, seconds = voice.add_music(wav, lines, [0.0, 2.0, 4.0], 6.0, {"ident": "ident.wav", "outro": "outro.wav", "pad_ms": 500}, "ID.")
+    assert starts == [0.0, 4.5, 6.5]           # 2 s ident + 0.5 s pad before line 1
+    assert abs(seconds - 11.5) < 0.05          # 6 voice + 2.5 ident + 3 outro
+    assert voice._probe(wav)[1] == 24000       # still the voice track's rate
+    with pytest.raises(FileNotFoundError):
+        voice.add_music(wav, lines, [0.0, 2.0, 4.0], 6.0, {"outro": "nope.wav"})
