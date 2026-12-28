@@ -31,6 +31,23 @@ def system(role, *sections):
     return f"{role}\n\n{DATA}\n\nThe show's own rulebook, the parts that concern you:\n\n{spec(*sections)}"
 
 
+SCOUT = lambda: system(f"You scout for {SHOW_NAME}, a daily audio show for {LISTENER}. The show reads a fixed set of RSS feeds; "
+                       "you find what those feeds missed.", "## 0.")
+SCOUT_TASK = """Today is {date}. Search the web for news on the show's beats that today's feeds missed.
+
+- Work through every focus in `focus`, then anything else squarely on the show's beats. For each focus run at least
+  two different searches: one for news coverage of the last few days, one aimed at primary sources (a regulator,
+  ministry, court or official journal, for example with `site:`). Send independent searches together in one turn.
+- Then check each story in `threads` (stories the show already follows) for anything new since its last move.
+- Do not stop at the first find. A normal day yields 6 to 12 items across the focuses and threads.
+- Only stories published or first reported in the last {days} days. `published` is that date, YYYY-MM-DD.
+- Prefer the primary source: the regulator, court, ministry, standards body, project or company page. If only a
+  secondary report exists, use it and name the outlet in `source_name`.
+- `url` must be a page you actually opened or a search result you actually saw. Never make up a URL.
+- Skip anything already in `known` (today's feed titles), price moves, token promotion, and opinion with no news in it.
+- `summary`: two plain sentences: what happened, and why it matters to the show. `category`: one of the show's beats.
+- At most {max} items. If a focus has nothing new, move on; do not pad with old or off-beat stories."""
+
 EDITOR = lambda: system(f"You are the editor of {SHOW_NAME}, a daily audio show for {LISTENER}.",
                         "## 0.", "### Step A", "## 3.")
 _MAKERS = [f"{cast.maker(h)} ({name(h)}'s model maker)" for h in IDS if cast.maker(h)]

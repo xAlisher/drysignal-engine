@@ -82,6 +82,14 @@ Hosts without a lane are guest chairs. The `maker` is used for conflict-of-inter
 sounds like its model and not like the producer. A program checks every rewrite (same claims, similar length, no
 markup) and keeps the producer's line wherever a rewrite breaks a rule.
 
+## The scout
+
+Feeds only carry what their outlets publish. If you set `show.scout.focus` (and add a `scout` role), one
+web-searching agent runs before the editor each morning. It looks for news on those focuses and on the show's active
+threads that the feeds missed, and adds up to `max_items` finds to the editor's pile, marked `scout: <outlet>`.
+Stale, duplicate and non-web links are dropped. In testing, Sonnet stopped after a few searches; Opus did about 40
+turns and found the missed stories, for about $1 a day.
+
 ## Music
 
 A show can add music without touching the script: an ident after the spoken station ID, a short sting before each

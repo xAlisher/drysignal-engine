@@ -306,6 +306,36 @@ def seed(date):
                                           "last_moved": date, "episodes": []} for t in out["threads"]])
 
 
+def scout(r, items, threads=()):
+    """Optional: one web-searching agent looks for what the feeds missed (show.scout), before the editor picks.
+    Its finds join the items as source "scout: <outlet>". A failure only costs the extra items."""
+    sc_conf = CFG["show"].get("scout") or {}
+    if not sc_conf.get("focus"):
+        return []
+    if "scout" not in CFG["agents"]["roles"]:
+        r.log.append("Scout skipped: show.scout is set but agents.roles has no `scout` role.")
+        return []
+    days, cap = int(sc_conf.get("days", 2)), int(sc_conf.get("max_items", 12))
+    task = pr.SCOUT_TASK.replace("{days}", str(days)).replace("{max}", str(cap))
+    try:
+        found = r.step("scout", lambda: r.agent("scout", pr.SCOUT(), task, sc.SCOUT, web=True, focus=sc_conf["focus"],
+                                                 threads=[{"title": t["title"], "last_moved": str(t.get("last_moved", ""))}
+                                                          for t in threads if t.get("status") == "active"],
+                                                 known=[i["title"] for i in items]))["items"]
+    except agents.AgentError as e:
+        r.log.append(f"Scout failed: {e}")
+        return []
+    seen, oldest, out = {i["url"] for i in items}, (Date.fromisoformat(r.date) - timedelta(days=days + 1)).isoformat(), []
+    for f in found[:cap]:
+        if not f["url"].startswith(("http://", "https://")) or f["url"] in seen or (f["published"][:10] or "9999") < oldest:
+            continue
+        seen.add(f["url"])
+        out.append({"id": f"i{len(items) + len(out) + 1}", "title": f["title"], "url": f["url"], "source": f"scout: {f['source_name']}",
+                    "category": f["category"], "published": f["published"][:10], "summary": f["summary"], "tags": ["scout"]})
+    r.log.append(f"Scout added {len(out)} items the feeds missed.")
+    return out
+
+
 def run(date):
     r = Run(date)
     if not (r.work / "fetched").exists():
@@ -314,6 +344,7 @@ def run(date):
         (r.work / "fetched").touch()
     items, health = fetch.load(date), read_json(P["fetcher"] / "health.json")["feeds"]
     threads, past = load_yaml("threads.yaml", "threads"), archive_summaries(date)
+    items += scout(r, items, threads)
     inbox = {p.name: p.read_text() for p in sorted(P["inbox"].glob("*.md"))}
     if not items and not inbox:
         raise SystemExit("no items today: every feed failed or nothing is new")

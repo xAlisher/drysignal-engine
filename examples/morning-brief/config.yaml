@@ -63,6 +63,13 @@ cast:
   narrator: {id: cue, name: Cue}          # reads the stage directions, nothing else
 
 show:
+  # Optional scout: before the editor picks, one web-searching agent looks for news on these focuses (and on active
+  # threads) that the feeds missed. Needs a `scout` role under agents.roles. Opus finds far more than Sonnet here.
+  # scout:
+  #   days: 2
+  #   max_items: 12
+  #   focus:
+  #     - "your beat: the kind of story your feeds tend to miss"
   name: Morning Brief
   listener: one listener
   station_id: Two soft chimes. A kettle clicks off.

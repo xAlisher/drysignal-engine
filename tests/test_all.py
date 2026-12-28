@@ -516,3 +516,26 @@ def test_cover_art_shows_on_page_feed_and_lock_screen(home, monkeypatch):
     (newer / "episode.mp3").write_bytes(b"0")
     site.build()
     assert '<img class="thumb" src="episodes/2026-12-01/cover.jpg?v=6"' in (home / "site/index.html").read_text()
+
+
+def test_scout_adds_only_fresh_real_new_items(home, monkeypatch):
+    monkeypatch.setitem(common.CFG["show"], "scout", {"focus": ["crypto tax reporting"], "days": 2, "max_items": 5})
+    monkeypatch.setitem(common.CFG["agents"]["roles"], "scout", {"provider": "claude", "model": "sonnet", "minutes": 5})
+    seen = {}
+    def call(role, system, task, schema, web, log):
+        seen.update(role=role, web=web, task=task)
+        mk = lambda u, d: {"title": "T " + u, "url": u, "source_name": "OECD", "published": d, "summary": "s", "category": "crypto"}
+        return {"items": [mk("https://oecd.example/carf", "2026-12-01"), mk("https://feed.example/1", "2026-12-01"),
+                          mk("https://old.example/x", "2026-11-20"), mk("javascript:alert(1)", "2026-12-01")]}
+    monkeypatch.setattr(pipeline.agents, "call", call)
+    r = pipeline.Run("2026-12-01")
+    out = pipeline.scout(r, [{"id": "i1", "title": "Feed item", "url": "https://feed.example/1"}],
+                         [{"title": "Crypto tax reporting", "status": "active", "last_moved": "2026-11-30"}, {"title": "Old", "status": "closed"}])
+    assert [i["url"] for i in out] == ["https://oecd.example/carf"]            # dup, stale and non-http dropped
+    assert out[0]["id"] == "i2" and out[0]["source"] == "scout: OECD" and seen["role"] == "scout" and seen["web"]
+    assert "last 2 days" in seen["task"] and "Feed item" in seen["task"]        # it is told what the feeds already have
+    assert "Crypto tax reporting" in seen["task"] and '"Old"' not in seen["task"]  # and follows active threads only
+    assert "Scout added 1 items" in r.log[-1]
+    monkeypatch.delitem(common.CFG["agents"]["roles"], "scout")
+    r2 = pipeline.Run("2026-12-02")
+    assert pipeline.scout(r2, []) == [] and "no `scout` role" in r2.log[-1]
