@@ -293,3 +293,15 @@ a timeline and open questions.
 - 3 to 7 timeline events per thread, only ones you found a source for, with real dates (YYYY-MM-DD) and URLs.
 - If a thread's premise does not check out, say so plainly in its summary rather than filling the gap.
 - Send independent searches together in one turn."""
+
+
+ART = lambda: (f"You art-direct cover images for {SHOW_NAME}, a daily audio show. An image model will draw exactly what you "
+               "describe and nothing it has to infer, so describe what is seen, not what it means.\n\n" + DATA)
+ART_TASK = """Write the scene for today's cover image from the episode's title and stories.
+
+- One concrete still life or close-up: one to three physical objects, how they sit, what is happening to them.
+  It must make the title's idea visible to someone who reads only the title.
+- Plain physical words a camera could photograph. No abstractions ("freedom", "surveillance"), no symbols that need
+  a caption, no screens or user interfaces, no maps, no flags, no faces, no real people, no brand or product logos.
+- At most one short printed word may appear on an object, if the idea needs it; spell it in capitals in quotes.
+- Style, colour and lettering are fixed elsewhere: describe only the scene, in one or two sentences, under 60 words."""

@@ -1,6 +1,6 @@
 import json, re, threading, time, http.server, urllib.request
 import pytest
-from drysignal import agents, checks, common, fetch, pipeline, prompts, site, tts_worker, voice
+from drysignal import agents, checks, common, cover, fetch, pipeline, prompts, site, tts_worker, voice
 
 L = {"claims": [
     {"id": "c1", "story_id": "s1", "claim": "x", "source_url": "https://a.example/1", "source_name": "A", "found_by": "tape", "confidence": "solid", "short_quote": "the lattice is galactic in cost"},
@@ -539,3 +539,72 @@ def test_scout_adds_only_fresh_real_new_items(home, monkeypatch):
     monkeypatch.delitem(common.CFG["agents"]["roles"], "scout")
     r2 = pipeline.Run("2026-12-02")
     assert pipeline.scout(r2, []) == [] and "no `scout` role" in r2.log[-1]
+
+
+def test_cover_fills_workflow_and_writes_jpg(home, tmp_path, monkeypatch):
+    png = tmp_path / "out.png"
+    import subprocess
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=gray:s=96x96", "-frames:v", "1", str(png)], check=True)
+    got = {}
+
+    class Comfy(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+        def send(self, body, ctype="application/json"):
+            self.send_response(200); self.send_header("Content-Type", ctype); self.end_headers(); self.wfile.write(body)
+        def do_POST(self):
+            got["graph"] = json.loads(self.rfile.read(int(self.headers["Content-Length"])))["prompt"]
+            self.send(b'{"prompt_id": "p1"}')
+        def do_GET(self):
+            if self.path.startswith("/history/p1"):
+                self.send(json.dumps({"p1": {"status": {"status_str": "success"}, "outputs": {"9": {"images": [
+                    {"filename": "a.png", "subfolder": "", "type": "output"}]}}}}).encode())
+            elif self.path.startswith("/view?"):
+                self.send(png.read_bytes(), "image/png")
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Comfy)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    (tmp_path / "wf.json").write_text(json.dumps({"6": {"inputs": {"prompt": "$PROMPT", "neg": "x"}},
+                                                  "8": {"inputs": {"seed": "$SEED", "steps": 8}}}))
+    monkeypatch.setattr(cover, "ROOT", tmp_path)
+    conf = {"url": f"http://127.0.0.1:{srv.server_address[1]}", "workflow": "wf.json", "seed": 7, "size": 64,
+            "prompt": "Cover. The scene: {scene} Title: {title}."}
+    monkeypatch.setitem(common.CFG, "cover", conf)
+    monkeypatch.setitem(common.CFG["agents"]["roles"], "art", {"provider": "claude", "model": "sonnet", "minutes": 5})
+    asked = {}
+    def call(role, system, task, schema, web, log):
+        asked.update(role=role, web=web, task=task)
+        return {"scene": "A key on a wallet."}
+    monkeypatch.setattr(pipeline.agents, "call", call)
+    scr = {"title": "The Pickpocket", "takeaway": "t", "sections": [
+        {"kind": "deep", "title": "Wallet hijacked", "lines": []}, {"kind": "quick", "title": "Skip me", "lines": []}]}
+    out = tmp_path / "ep" / "cover.jpg"
+    r = pipeline.Run("2026-12-01")
+    pipeline.make_cover(r, scr, out)
+    srv.shutdown()
+    assert r.log == [] and asked["role"] == "art" and not asked["web"]
+    assert "Wallet hijacked" in asked["task"] and "Skip me" not in asked["task"]       # only the main stories
+    assert got["graph"]["6"]["inputs"]["prompt"] == "Cover. The scene: A key on a wallet. Title: The Pickpocket."
+    assert got["graph"]["8"]["inputs"] == {"seed": 7, "steps": 8} and got["graph"]["6"]["inputs"]["neg"] == "x"
+    assert out.read_bytes()[:3] == b"\xff\xd8\xff"                                    # a JPEG
+    r2 = pipeline.Run("2026-12-02")
+    pipeline.make_cover(r2, scr, out)
+    assert "Cover kept" in r2.log[-1]                                                  # never overwrites a cover
+
+
+def test_cover_failures_are_run_notes(home, tmp_path, monkeypatch):
+    (tmp_path / "wf.json").write_text('{"6": {"inputs": {"prompt": "$PROMPT"}}}')
+    monkeypatch.setattr(cover, "ROOT", tmp_path)
+    monkeypatch.setitem(common.CFG, "cover", {"url": "http://127.0.0.1:9", "workflow": "wf.json", "prompt": "{title}"})
+    scr = {"title": "T", "sections": []}
+    r = pipeline.Run("2026-12-01")
+    pipeline.make_cover(r, scr, tmp_path / "c.jpg")
+    assert r.log and r.log[-1].startswith("Cover skipped: URLError") and not (tmp_path / "c.jpg").exists()
+    monkeypatch.setitem(common.CFG["cover"], "prompt", "{scene}")
+    monkeypatch.delitem(common.CFG["agents"]["roles"], "art", raising=False)
+    r2 = pipeline.Run("2026-12-02")
+    pipeline.make_cover(r2, scr, tmp_path / "c.jpg")
+    assert "no `art` role" in r2.log[-1]
+    monkeypatch.delitem(common.CFG, "cover")
+    r3 = pipeline.Run("2026-12-03")
+    pipeline.make_cover(r3, scr, tmp_path / "c.jpg")
+    assert r3.log == []                                                                # covers off: silent

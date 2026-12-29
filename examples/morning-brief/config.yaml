@@ -120,6 +120,18 @@ voice:
   lufs: -16
   say: {}                    # written form -> how the voice should say it, e.g. {GrapheneOS: Graphene O S}
 
+# Optional cover art from a ComfyUI server. The workflow is ComfyUI's API export with $PROMPT and $SEED placed in it.
+# {scene} asks the `art` role (add one under agents.roles) for a concrete still life first.
+# cover:
+#   url: http://127.0.0.1:8188
+#   workflow: cover-workflow.json
+#   seed: random
+#   size: 1400
+#   timeout: 300
+#   prompt: >-
+#     Square podcast cover art, quiet and minimal. The scene: {scene} One warm side light, lots of negative space.
+#     Small sans-serif lettering at the bottom reads "{title}". No faces, no logos.
+
 site:
   title: Morning Brief
   description: A daily news show for one listener, researched and argued by AI hosts.

@@ -108,6 +108,13 @@ Music is level-matched above `music.match_above_hz` (default 150 Hz), where phon
 Put a square `cover.jpg` (1400 px or more) in `archive/<date>/` and rebuild the site (`drysignal site`). It shows on the
 episode page and the home page, goes into the feed as the episode's artwork, and appears on the phone's lock screen.
 
+To make covers in the daily run, point a `cover:` block at a [ComfyUI](https://github.com/comfyanonymous/ComfyUI)
+server. Export your image workflow in API format into the show folder and put `$PROMPT` and `$SEED` where the prompt
+text and the sampler seed go. The prompt template takes `{title}`, and `{scene}`: when it asks for a scene, the `art`
+role (any cheap model, no web) first writes one concrete still life from the title and the main stories. Image models
+draw what they read, so a bare title tends to come back as an abstract object. A cover that already exists is kept,
+and a cover that fails is a run note, never a failed run.
+
 ## Safety
 
 - Every agent runs in an empty temporary directory, with no file or shell tools. Only the web roles get web search

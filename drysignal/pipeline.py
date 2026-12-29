@@ -2,7 +2,7 @@
 import copy, re, shutil, subprocess, traceback
 from datetime import date as Date, timedelta
 from concurrent.futures import ThreadPoolExecutor
-from . import agents, cast, checks, common, fetch, page_reader, prompts as pr, schemas as sc, site, voice
+from . import agents, cast, checks, common, cover, fetch, page_reader, prompts as pr, schemas as sc, site, voice
 from .common import CFG, P, load_yaml, read_json, save_yaml, write_json, write_text
 
 SHOW = CFG["show"]
@@ -336,6 +336,30 @@ def scout(r, items, threads=()):
     return out
 
 
+def make_cover(r, script, out):
+    """Cover art if the show has a cover block. A prompt with {scene} gets one from the `art` role first.
+    Never stops the run: a failure is a run note."""
+    c = cover.conf()
+    if not c:
+        return
+    if out.exists():
+        r.log.append("Cover kept: one already exists for this date.")
+        return
+    try:
+        scene = ""
+        if "{scene}" in c["prompt"]:
+            if "art" not in CFG["agents"]["roles"]:
+                r.log.append("Cover skipped: the cover prompt asks for {scene} but agents.roles has no `art` role.")
+                return
+            stories = [s["title"] for s in script["sections"] if s["kind"] in ("deep", "medium")]
+            scene = r.step("cover-scene", lambda: r.agent("art", pr.ART(), pr.ART_TASK, sc.ART, title=script["title"],
+                                                          takeaway=script.get("takeaway", ""), stories=stories))["scene"]
+        seed = cover.make(script["title"], out, scene=scene)
+        say(f"cover: seed {seed}")
+    except Exception as e:
+        r.log.append(f"Cover skipped: {type(e).__name__}: {str(e)[:120]}")
+
+
 def run(date):
     r = Run(date)
     if not (r.work / "fetched").exists():
@@ -385,6 +409,7 @@ def run(date):
     except Exception as e:
         traceback.print_exc()
         r.log.append(f"Voice failed: {type(e).__name__}. Published as text only.")
+    make_cover(r, script, ep_dir / "cover.jpg")
 
     if failed:
         summary = ["The script failed its fact-check twice and was not published.", "The notes list what was researched."]

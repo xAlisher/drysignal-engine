@@ -24,6 +24,8 @@ RUNDOWN = obj(
                     urls=arr(S), beat=S, thread_id_opt=S, involves_ai_lab=B), minItems=1),
     skipped=arr(obj(title=S, why=S)), thin_day=B)
 
+ART = obj(scene=S)
+
 SCOUT = obj(items=arr(obj(title=S, url=S, source_name=S, published=S, summary=S, category=S)))
 
 RESEARCH = obj(stories=arr(obj(
